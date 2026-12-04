@@ -155,6 +155,30 @@ class CotizacionCart {
                             <span style="font-weight: bold; color: #333;">Total de productos:</span>
                             <span id="total-items" style="font-weight: bold; color: #25d366; font-size: 18px;">0</span>
                         </div>
+                        <div style="margin-bottom: 15px;">
+                            <label for="cart-modality" style="
+                                display: block;
+                                font-weight: bold;
+                                color: #333;
+                                margin-bottom: 8px;
+                                font-size: 14px;
+                            ">Modalidad de compra</label>
+                            <select id="cart-modality" style="
+                                width: 100%;
+                                padding: 12px 15px;
+                                border: 2px solid #dee2e6;
+                                border-radius: 8px;
+                                font-size: 14px;
+                                font-family: inherit;
+                                background: white;
+                                color: #333;
+                                cursor: pointer;
+                                transition: border-color 0.3s ease;
+                            ">
+                                <option value="Hogar / Paciente (Detal)" selected>Hogar / Paciente (Detal)</option>
+                                <option value="Clínica / IPS / Mayorista">Clínica / IPS / Mayorista</option>
+                            </select>
+                        </div>
                         <div style="display: flex; gap: 10px;">
                             <button id="clear-cart" style="
                                 background: #dc3545;
@@ -469,7 +493,11 @@ class CotizacionCart {
         }
 
         // Clean text formatting without emoji characters to prevent encoding issues
+        const modalitySelect = document.getElementById('cart-modality');
+        const modality = modalitySelect ? modalitySelect.value : 'Hogar / Paciente (Detal)';
+
         let message = '*DOMÉDICOS DEL NORTE – SOLICITUD DE COTIZACIÓN*\n\n';
+        message += `*Modalidad:* ${modality}\n\n`;
         message += 'Hola, deseo cotizar los siguientes productos:\n\n';
 
         const groupedItems = this.items.reduce((groups, item) => {

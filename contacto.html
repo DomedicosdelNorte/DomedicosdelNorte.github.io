@@ -42,6 +42,60 @@
   
   <!-- Favicon -->
   <link rel="icon" href="logo.png" type="image/png" />
+
+  <!-- JSON-LD Structured Data - LocalBusiness -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "LocalBusiness",
+    "@id": "https://domedicosdelnorte.com/#organization",
+    "name": "Domédicos del Norte S.A.S",
+    "url": "https://domedicosdelnorte.com/contacto.html",
+    "telephone": "+57 310 610 7017",
+    "email": "domedicosdelnorte@hotmail.com",
+    "priceRange": "$$",
+    "address": {
+      "@type": "PostalAddress",
+      "streetAddress": "Carrera 48 # 72-58 Local 9",
+      "addressLocality": "Barranquilla",
+      "addressRegion": "Atlántico",
+      "postalCode": "080001",
+      "addressCountry": "CO"
+    },
+    "geo": {
+      "@type": "GeoCoordinates",
+      "latitude": 10.9952,
+      "longitude": -74.8075
+    },
+    "areaServed": [
+      "Calle 72",
+      "El Prado",
+      "Alto Prado",
+      "Boston",
+      "Olaya Herrera",
+      "Centro Histórico",
+      "Norte-Centro Histórico",
+      "Barranquilla",
+      "Atlántico",
+      "Región Caribe",
+      "Colombia"
+    ],
+    "openingHoursSpecification": [
+      {
+        "@type": "OpeningHoursSpecification",
+        "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+        "opens": "08:00",
+        "closes": "17:00"
+      },
+      {
+        "@type": "OpeningHoursSpecification",
+        "dayOfWeek": "Saturday",
+        "opens": "08:00",
+        "closes": "12:00"
+      }
+    ]
+  }
+  </script>
   
   <!-- CSS INLINE - VERSIÓN RECONSTRUIDA DESDE CERO -->
   <style>
@@ -819,6 +873,7 @@
             <div class="contact-details">
               <h3>Ubicación</h3>
               <p><a href="https://maps.google.com/?q=Cra.+48+%2372-58+Loc+9+Barranquilla+Atl%C3%A1ntico+Colombia" target="_blank">Cra. 48 #72-58 Loc 9, Barranquilla, Atlántico</a></p>
+              <p>Corredor de la Calle 72 · Sector El Prado (centro-norte de Barranquilla)</p>
               <p>Colombia</p>
               <p>Atención presencial previa cita</p>
             </div>
@@ -872,18 +927,26 @@
     <div class="container">
       <div class="quick-contact-content">
         <h2>¿Necesita Asesoría Inmediata?</h2>
-        <p>Contacte directamente con nuestros especialistas para recibir cotización personalizada y asesoría técnica</p>
+        <p>Elija su modalidad de compra y reciba cotización personalizada por WhatsApp en minutos</p>
         <div class="contact-buttons">
-          <a href="https://wa.me/573106107017?text=Hola%20Domédicos,%20necesito%20información%20sobre%20equipos%20médicos" 
+          <a href="https://wa.me/573106107017?text=Hola%20Dom%C3%A9dicos%2C%20deseo%20cotizaci%C3%B3n%20para%20compra%20al%20detal%20(Hogar%20%2F%20Paciente)" 
              class="btn-whatsapp" target="_blank">
             <span>💬</span>
-            <span>WhatsApp Cotización</span>
+            <span>Cotización Hogar / Paciente</span>
+          </a>
+          <a href="https://wa.me/573106107017?text=Hola%20Dom%C3%A9dicos%2C%20represento%20una%20cl%C3%ADnica%20%2F%20IPS%20y%20deseo%20cotizaci%C3%B3n%20por%20volumen%20(Mayorista)" 
+             class="btn-phone" target="_blank">
+            <span>🏥</span>
+            <span>Cotización Clínica / IPS / Mayorista</span>
           </a>
           <a href="tel:+573106107017" class="btn-phone">
             <span>📞</span>
             <span>Llamar Ahora</span>
           </a>
         </div>
+        <p style="margin-top: 20px; font-size: 0.95rem; color: #6c757d;">
+          Compras al detal con precios de lista · Clínicas, IPS y mayoristas con tarifas especiales por volumen
+        </p>
       </div>
     </div>
   </section>

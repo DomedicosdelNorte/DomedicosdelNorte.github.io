@@ -1,11 +1,11 @@
 # Domédicos del Norte S.A.S
 
-> Almacén de equipos e insumos médicos ubicado en Barranquilla, Atlántico, Colombia. Especializado en la venta de sillas de ruedas, equipos de diagnóstico, mobiliario hospitalario, insumos médicos al por mayor y detal, repuestos y equipos especializados para clínicas, IPS, consultorios y hogares. Atiende de forma directa mediante cotizaciones por WhatsApp, con entrega en Barranquilla, toda la región Caribe colombiana y envíos a nivel nacional.
+> Almacén de equipos e insumos médicos ubicado en Barranquilla, Atlántico, Colombia. Su sede en la Carrera 48 # 72-58, Local 9 —corredor de la Calle 72, sector El Prado, centro-norte de la ciudad— le da acceso rápido a El Prado, Alto Prado, Boston, Olaya Herrera y el Centro Histórico. Especializado en la venta de sillas de ruedas, equipos de diagnóstico, mobiliario hospitalario, insumos médicos al por mayor y detal, repuestos y equipos especializados para clínicas, IPS, consultorios y hogares. Atiende de forma directa mediante cotizaciones por WhatsApp, con entrega en Barranquilla, toda la región Caribe colombiana y envíos a nivel nacional.
 
 ## Información de Contacto y Ubicación (NAP)
 
 - **Razón Social:** Domédicos del Norte S.A.S
-- **Dirección:** Carrera 48 # 72-58, Local 9, Barranquilla, Atlántico, Colombia
+- **Dirección:** Carrera 48 # 72-58, Local 9 (corredor de la Calle 72, sector El Prado, centro-norte de Barranquilla), Barranquilla, Atlántico, Colombia
 - **Teléfono / WhatsApp:** +57 310 610 7017
 - **Sitio Web:** https://domedicosdelnorte.com/
 - **Horario de Atención:** Lunes a viernes de 8:00 a. m. a 5:00 p. m. | Sábados de 8:00 a. m. a 12:00 p. m.
@@ -26,7 +26,13 @@ Domédicos del Norte opera con un flujo de venta directo y sin intermediarios: e
 
 - **Venta al detal y al por mayor:** se atienden tanto compras individuales para el hogar como pedidos por volumen para clínicas, IPS, hospitales, odontólogos y distribuidores en toda Colombia.
 - **Cobertura:** entrega inmediata en Barranquilla y la región Caribe (Atlántico, Bolívar, Magdalena, Cesar, Córdoba, Sucre, La Guajira), con envíos a toda Colombia.
+- **Modalidades de compra:** el carrito de cotización permite elegir entre "Hogar / Paciente (Detal)" y "Clínica / IPS / Mayorista"; en la página de contacto hay botones de WhatsApp diferenciados para cada modalidad.
 - **Asesoría:** acompañamiento en la elección del equipo o insumo correcto según la necesidad clínica o de movilidad del paciente.
+
+## Guías y Recursos Técnicos
+
+- [Guías y Recursos Técnicos](https://domedicosdelnorte.com/blog.html): Índice de guías especializadas sobre mobiliario clínico, equipos médicos, movilidad y insumos hospitalarios para consultorios, clínicas e IPS en Barranquilla.
+- [Guía de Mobiliario Clínico y Equipamiento Médico en Barranquilla](https://domedicosdelnorte.com/blog/guia-mobiliario-clinico-barranquilla.html): Criterios técnicos de ergonomía y durabilidad para camas hospitalarias, camillas y mobiliario de soporte, incluida la comparación entre pintura electrostática en polvo y pintura convencional para el clima de Barranquilla.
 
 **Páginas de contacto y legal:**
 
