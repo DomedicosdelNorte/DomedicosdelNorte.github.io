@@ -49,13 +49,31 @@
   <!-- Guías y Recursos Técnicos (Blog) -->
   <url>
     <loc>https://domedicosdelnorte.com/blog.html</loc>
-    <lastmod>2026-12-04</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://domedicosdelnorte.com/blog/guia-mobiliario-clinico-barranquilla.html</loc>
     <lastmod>2026-12-04</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://domedicosdelnorte.com/blog/guia-equipos-movilidad-barranquilla.html</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://domedicosdelnorte.com/blog/guia-insumos-hospitalarios-barranquilla.html</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://domedicosdelnorte.com/blog/guia-equipos-diagnostico-barranquilla.html</loc>
+    <lastmod>2026-12-05</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>

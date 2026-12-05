@@ -85,6 +85,24 @@
           "position": 1,
           "name": "Guía de Mobiliario Clínico y Equipamiento Médico en Barranquilla",
           "url": "https://domedicosdelnorte.com/blog/guia-mobiliario-clinico-barranquilla.html"
+        },
+        {
+          "@type": "Article",
+          "position": 2,
+          "name": "Guía de Equipos de Movilidad en Barranquilla",
+          "url": "https://domedicosdelnorte.com/blog/guia-equipos-movilidad-barranquilla.html"
+        },
+        {
+          "@type": "Article",
+          "position": 3,
+          "name": "Guía de Insumos Hospitalarios en Barranquilla",
+          "url": "https://domedicosdelnorte.com/blog/guia-insumos-hospitalarios-barranquilla.html"
+        },
+        {
+          "@type": "Article",
+          "position": 4,
+          "name": "Guía de Equipos de Diagnóstico en Barranquilla",
+          "url": "https://domedicosdelnorte.com/blog/guia-equipos-diagnostico-barranquilla.html"
         }
       ]
     }
@@ -127,7 +145,7 @@
     header {
       background: linear-gradient(135deg, #005b99 0%, #0077cc 100%);
       padding: 15px 0;
-      position: fixed;
+      position: sticky;
       top: 0;
       left: 0;
       right: 0;
@@ -240,7 +258,7 @@
     .blog-hero {
       background: linear-gradient(135deg, #005b99 0%, #0077cc 100%);
       color: white;
-      padding: 150px 0 100px;
+      padding: 80px 0 100px;
       text-align: center;
       position: relative;
       overflow: hidden;
@@ -455,7 +473,7 @@
       }
 
       .blog-hero {
-        padding: 120px 0 80px;
+        padding: 50px 0 60px;
       }
 
       .category-filter {
@@ -474,6 +492,11 @@
       .articles-grid {
         grid-template-columns: 1fr;
       }
+    }
+
+    .article-card[hidden],
+    .featured-article[hidden] {
+      display: none;
     }
   </style>
 </head>
@@ -504,6 +527,9 @@
             <a href="#" class="dropdown-toggle">Guías y Recursos</a>
             <div class="dropdown-menu">
               <a href="blog/guia-mobiliario-clinico-barranquilla.html">Guía de Mobiliario Clínico</a>
+              <a href="blog/guia-equipos-movilidad-barranquilla.html">Guía de Equipos de Movilidad</a>
+              <a href="blog/guia-insumos-hospitalarios-barranquilla.html">Guía de Insumos Hospitalarios</a>
+              <a href="blog/guia-equipos-diagnostico-barranquilla.html">Guía de Equipos de Diagnóstico</a>
               <a href="blog.html" class="active">Todas las Guías</a>
             </div>
           </div>
@@ -530,14 +556,14 @@
     <div class="container">
       <!-- Category Filter Bar -->
       <div class="category-filter">
-        <button class="filter-btn active">Todos</button>
-        <button class="filter-btn">Mobiliario Clínico</button>
-        <button class="filter-btn">Movilidad</button>
-        <button class="filter-btn">Consultorios</button>
+        <button class="filter-btn active" data-filter="all">Todos</button>
+        <button class="filter-btn" data-filter="mobiliario">Mobiliario Clínico</button>
+        <button class="filter-btn" data-filter="movilidad">Movilidad</button>
+        <button class="filter-btn" data-filter="consultorios">Consultorios</button>
       </div>
 
       <!-- Featured Article -->
-      <div class="featured-article">
+      <div class="featured-article" data-category="mobiliario">
         <span class="badge">Destacado</span>
         <h2>Guía de Mobiliario Clínico y Equipamiento Médico en Barranquilla: Claves de Ergonomía y Pintura Electrostática</h2>
         <p>Criterios técnicos para elegir camas hospitalarias, camillas y mobiliario de soporte garantizando la máxima durabilidad frente a la humedad y el uso intensivo. Descubra por qué la pintura electrostática en polvo supera a la pintura convencional en el clima de Barranquilla.</p>
@@ -546,20 +572,20 @@
 
       <!-- Article Grid -->
       <div class="articles-grid">
-        <div class="article-card">
-          <h3>Próximamente: Guía de Equipos de Movilidad</h3>
+        <div class="article-card" data-category="movilidad">
+          <h3>Guía de Equipos de Movilidad en Barranquilla</h3>
           <p>Todo lo que necesita saber sobre sillas de ruedas, caminadores y equipos de soporte ortopédico.</p>
-          <a href="#" class="btn-secondary">Leer más</a>
+          <a href="blog/guia-equipos-movilidad-barranquilla.html" class="btn-secondary">Leer más</a>
         </div>
-        <div class="article-card">
-          <h3>Próximamente: Guía de Insumos Hospitalarios</h3>
+        <div class="article-card" data-category="consultorios">
+          <h3>Guía de Insumos Hospitalarios en Barranquilla</h3>
           <p>Criterios de selección para gasas, guantes, esparadrapo y material quirúrgico de alta calidad.</p>
-          <a href="#" class="btn-secondary">Leer más</a>
+          <a href="blog/guia-insumos-hospitalarios-barranquilla.html" class="btn-secondary">Leer más</a>
         </div>
-        <div class="article-card">
-          <h3>Próximamente: Guía de Equipos de Diagnóstico</h3>
+        <div class="article-card" data-category="consultorios">
+          <h3>Guía de Equipos de Diagnóstico en Barranquilla</h3>
           <p>Recomendaciones técnicas para equipos de diagnóstico y monitoreo de signos vitales.</p>
-          <a href="#" class="btn-secondary">Leer más</a>
+          <a href="blog/guia-equipos-diagnostico-barranquilla.html" class="btn-secondary">Leer más</a>
         </div>
       </div>
     </div>
@@ -592,5 +618,23 @@
       </div>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var buttons = document.querySelectorAll('.filter-btn');
+      var cards = document.querySelectorAll('[data-category]');
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          buttons.forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          var filter = btn.getAttribute('data-filter');
+          cards.forEach(function (card) {
+            var show = filter === 'all' || card.getAttribute('data-category') === filter;
+            card.hidden = !show;
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>
