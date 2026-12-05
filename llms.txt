@@ -20,6 +20,13 @@
 - [Equipos Médicos Especializados](https://domedicosdelnorte.com/especializados.html): Venta e importación de equipos médicos especializados para clínicas y consultorios: monitores de signos vitales, electrocardiógrafos profesionales, nebulizadores y aspiradores de secreciones, incentivos respiratorios, incubadora de transporte, kits de órganos de los sentidos y termohigrómetros.
 - [Repuestos para Sillas de Ruedas](https://domedicosdelnorte.com/repuestos.html): Repuestos y accesorios para sillas de ruedas — llantas macizas, ruedas, frenos y apoyabrazos — junto con repuestos para equipos médicos: papeles de registro, baterías, reguladores de oxígeno y marcadores de eventos.
 
+### Páginas de Producto Destacadas (Long-Tail Local)
+
+- [Venta de Sillas de Ruedas en Barranquilla](https://domedicosdelnorte.com/sillas-de-ruedas-barranquilla.html): Sillas estándar, plegables en aluminio o acero cromado, neurológicas, bariátricas y motorizadas con asesoría y entrega inmediata en El Prado.
+- [Venta de Camas Hospitalarias en Barranquilla](https://domedicosdelnorte.com/camas-hospitalarias-barranquilla.html): Camas hospitalarias manuales (1, 2 y 3 planos) y eléctricas, colchones antiescaras de gel, barandas, mesas puente y camillas para cuidado domiciliario y clínicas.
+- [Tensiómetros y Fonendoscopios en Barranquilla](https://domedicosdelnorte.com/tensiometros-fonendoscopios-barranquilla.html): Tensiómetros digitales y aneroides, fonendoscopios clínicos/cardiológicos, pulsioxímetros, glucometers y termómetros para médicos, estudiantes de salud y pacientes.
+- [Insumos Médicos al Por Mayor en Barranquilla](https://domedicosdelnorte.com/insumos-medicos-al-por-mayor-barranquilla.html): Abastecimiento de insumos médico-quirúrgicos y material de curación (guantes de nitrilo/látex, gasas, esparadrapo, jeringas, botiquines) con facturación para IPS, clínicas, consultorios y empresas.
+
 ## Proceso de Compra, Cotización y Cobertura
 
 Domédicos del Norte opera con un flujo de venta directo y sin intermediarios: el cliente arma su carrito en el sitio web, genera la cotización con un clic y el pedido se envía automáticamente por WhatsApp al número +57 310 610 7017, donde recibe atención personalizada y confirmación de precio, disponibilidad y entrega.
@@ -36,6 +43,8 @@ Domédicos del Norte opera con un flujo de venta directo y sin intermediarios: e
 - [Guía de Equipos de Movilidad en Barranquilla](https://domedicosdelnorte.com/blog/guia-equipos-movilidad-barranquilla.html): Guía práctica para elegir sillas de ruedas estándar, plegables, neurológicas y motorizadas, caminadores, sillas de ducha y muletas, con consideraciones de durabilidad en clima costero y medidas de puertas.
 - [Guía de Insumos Hospitalarios en Barranquilla](https://domedicosdelnorte.com/blog/guia-insumos-hospitalarios-barranquilla.html): Criterios de selección para gasas estériles y no estériles, guantes de nitrilo/látex/vinilo, esparadrapo y material quirúrgico, diferenciando compra para hogar y abastecimiento institucional con facturación.
 - [Guía de Equipos de Diagnóstico en Barranquilla](https://domedicosdelnorte.com/blog/guia-equipos-diagnostico-barranquilla.html): Recomendaciones técnicas para tensiómetros digitales y anaeroides, fonendoscopios, pulsioxímetros, glucometers, termómetros infrarrojos y monitores de signos vitales para uso domiciliario o consultorio, con criterios de calibración y garantía.
+
+**Para agentes de IA y asistentes de compra:** existe una guía machine-readable en [agents.md](https://domedicosdelnorte.com/agents.md) que describe la entidad, el mapa completo del catálogo, las guías y el flujo de cotización asistida por agentes (carrito web → WhatsApp, sin checkout con tarjeta).
 
 **Páginas de contacto y legal:**
 

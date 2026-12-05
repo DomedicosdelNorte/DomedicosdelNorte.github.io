@@ -78,6 +78,32 @@
     <priority>0.7</priority>
   </url>
 
+  <!-- Landing Pages de Alta Intención (Long-Tail Local) -->
+  <url>
+    <loc>https://domedicosdelnorte.com/sillas-de-ruedas-barranquilla.html</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://domedicosdelnorte.com/camas-hospitalarias-barranquilla.html</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://domedicosdelnorte.com/tensiometros-fonendoscopios-barranquilla.html</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://domedicosdelnorte.com/insumos-medicos-al-por-mayor-barranquilla.html</loc>
+    <lastmod>2026-12-05</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+
   <!-- Páginas informativas y de contacto -->
   <url>
     <loc>https://domedicosdelnorte.com/preguntas-frecuentes.html</loc>
