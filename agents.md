@@ -23,34 +23,34 @@ Domédicos del Norte is a medical equipment and supplies store in Barranquilla, 
 ### Main Category Pages
 
 - https://domedicosdelnorte.com/ — homepage
-- https://domedicosdelnorte.com/movilidad.html — wheelchairs, walkers, canes, shower chairs, transfer cranes
-- https://domedicosdelnorte.com/hospitalario.html — hospital beds, exam tables, stretchers, procedure carts
-- https://domedicosdelnorte.com/diagnostico.html — stethoscopes, ECG machines, BP monitors, glucometers, scales
-- https://domedicosdelnorte.com/insumos.html — gauze, gloves, surgical tape, first-aid kits, suction devices
-- https://domedicosdelnorte.com/especializados.html — vital-signs monitors, transport incubators, specialty equipment
-- https://domedicosdelnorte.com/repuestos.html — wheelchair spare parts and medical consumables
+- https://domedicosdelnorte.com/movilidad — wheelchairs, walkers, canes, shower chairs, transfer cranes
+- https://domedicosdelnorte.com/hospitalario — hospital beds, exam tables, stretchers, procedure carts
+- https://domedicosdelnorte.com/diagnostico — stethoscopes, ECG machines, BP monitors, glucometers, scales
+- https://domedicosdelnorte.com/insumos — gauze, gloves, surgical tape, first-aid kits, suction devices
+- https://domedicosdelnorte.com/especializados — vital-signs monitors, transport incubators, specialty equipment
+- https://domedicosdelnorte.com/repuestos — wheelchair spare parts and medical consumables
 
 ### High-Intent Landing Pages (Long-Tail)
 
-- https://domedicosdelnorte.com/sillas-de-ruedas-barranquilla.html — wheelchairs in Barranquilla (standard, folding, neurological, bariatric, motorized)
-- https://domedicosdelnorte.com/camas-hospitalarias-barranquilla.html — hospital beds, pressure-relief mattresses, bedsides
-- https://domedicosdelnorte.com/tensiometros-fonendoscopios-barranquilla.html — BP monitors, stethoscopes, diagnostic kits
-- https://domedicosdelnorte.com/insumos-medicos-al-por-mayor-barranquilla.html — wholesale medical-surgical supplies
+- https://domedicosdelnorte.com/sillas-de-ruedas-barranquilla — wheelchairs in Barranquilla (standard, folding, neurological, bariatric, motorized)
+- https://domedicosdelnorte.com/camas-hospitalarias-barranquilla — hospital beds, pressure-relief mattresses, bedsides
+- https://domedicosdelnorte.com/tensiometros-fonendoscopios-barranquilla — BP monitors, stethoscopes, diagnostic kits
+- https://domedicosdelnorte.com/insumos-medicos-al-por-mayor-barranquilla — wholesale medical-surgical supplies
 
 ### Technical Guides (Blog)
 
-- https://domedicosdelnorte.com/blog.html — guides index
-- https://domedicosdelnorte.com/blog/guia-mobiliario-clinico-barranquilla.html — clinical furniture guide
-- https://domedicosdelnorte.com/blog/guia-equipos-movilidad-barranquilla.html — mobility equipment guide
-- https://domedicosdelnorte.com/blog/guia-insumos-hospitalarios-barranquilla.html — hospital supplies guide
-- https://domedicosdelnorte.com/blog/guia-equipos-diagnostico-barranquilla.html — diagnostic equipment guide
+- https://domedicosdelnorte.com/blog — guides index
+- https://domedicosdelnorte.com/blog/guia-mobiliario-clinico-barranquilla — clinical furniture guide
+- https://domedicosdelnorte.com/blog/guia-equipos-movilidad-barranquilla — mobility equipment guide
+- https://domedicosdelnorte.com/blog/guia-insumos-hospitalarios-barranquilla — hospital supplies guide
+- https://domedicosdelnorte.com/blog/guia-equipos-diagnostico-barranquilla — diagnostic equipment guide
 
 ### Supporting Pages
 
-- https://domedicosdelnorte.com/contacto.html — contact and segmented quoting
-- https://domedicosdelnorte.com/preguntas-frecuentes.html — FAQ
-- https://domedicosdelnorte.com/politica-privacidad.html — privacy policy
-- https://domedicosdelnorte.com/terminos-condiciones.html — terms
+- https://domedicosdelnorte.com/contacto — contact and segmented quoting
+- https://domedicosdelnorte.com/preguntas-frecuentes — FAQ
+- https://domedicosdelnorte.com/politica-privacidad — privacy policy
+- https://domedicosdelnorte.com/terminos-condiciones — terms
 - https://domedicosdelnorte.com/llms.txt — LLM context file
 - https://domedicosdelnorte.com/sitemap.xml — XML sitemap
 
