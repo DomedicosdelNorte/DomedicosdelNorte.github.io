@@ -279,40 +279,54 @@ class CotizacionCart {
     }
 
     setupProductButtons() {
-        // Modificar botones de cotización existentes
+        // Modificar botones de cotización existentes.
+        // Solo las tarjetas de producto reales (con .article-image img) se
+        // convierten en "Agregar al Carrito"; bloques promocionales/B2B sin
+        // imagen conservan su enlace directo de WhatsApp.
         document.querySelectorAll('.btn-cotizar').forEach(btn => {
-            const article = btn.closest('.article');
-            if (article) {
-                const productName = article.querySelector('.article-title').textContent;
+            try {
+                if (btn.dataset.cartBound === 'true') return;
+
+                const article = btn.closest('.article');
+                if (!article) return;
+
+                const titleEl = article.querySelector('.article-title');
+                const imageEl = article.querySelector('.article-image img');
+                if (!titleEl || !imageEl) return;
+
+                const productName = titleEl.textContent.trim();
+                if (!productName) return;
+
                 const category = this.getProductCategory(article);
-                const imageUrl = article.querySelector('img').src;
-                
-                // Reemplazar comportamiento del botón
+                const imageUrl = imageEl.src;
+                const reference = article.dataset.productId || '';
+
+                btn.dataset.cartBound = 'true';
                 btn.addEventListener('click', (e) => {
                     e.preventDefault();
-                    this.addItem(productName, category, imageUrl);
+                    this.addItem(productName, category, imageUrl, reference);
                 });
-                
+
                 // Cambiar texto del botón
                 btn.innerHTML = '<span>Agregar al Carrito</span><span>🛒</span>';
+            } catch (error) {
+                console.error('Error configurando botón de cotización:', error);
             }
         });
     }
 
     getProductCategory(article) {
         if (!article) return 'general';
-        
+
         const breadcrumb = document.querySelector('.breadcrumb');
-        if (breadcrumb) {
-            const breadcrumbText = breadcrumb.textContent;
-            if (breadcrumbText.includes('Diagnóstico')) return 'Equipos de Diagnóstico';
-            if (breadcrumbText.includes('Movilidad')) return 'Movilidad';
-            if (breadcrumbText.includes('Hospitalario')) return 'Equipos Hospitalarios';
-            if (breadcrumbText.includes('Insumos')) return 'Insumos Médicos';
-            if (breadcrumbText.includes('Repuestos')) return 'Repuestos';
-            if (breadcrumbText.includes('Especializados')) return 'Equipos Especializados';
-        }
-        
+        const source = (breadcrumb ? breadcrumb.textContent : '') + ' ' + (document.title || '');
+        if (source.includes('Diagnóstico')) return 'Equipos de Diagnóstico';
+        if (source.includes('Movilidad')) return 'Movilidad';
+        if (source.includes('Hospitalario') || source.includes('Cama') || source.includes('Mobiliario')) return 'Equipos Hospitalarios';
+        if (source.includes('Insumos')) return 'Insumos Médicos';
+        if (source.includes('Repuestos')) return 'Repuestos';
+        if (source.includes('Especializados')) return 'Equipos Especializados';
+
         return 'Equipos Médicos';
     }
 
@@ -327,9 +341,9 @@ class CotizacionCart {
         this.isCartOpen = false;
     }
 
-    addItem(productName, category, imageUrl) {
+    addItem(productName, category, imageUrl, reference) {
         // Verificar si el producto ya está en el carrito
-        const existingItem = this.items.find(item => item.name === productName);
+        const existingItem = this.items.find(item => item.name === productName && (item.reference || '') === (reference || ''));
         
         if (existingItem) {
             existingItem.quantity += 1;
@@ -340,6 +354,7 @@ class CotizacionCart {
                 category: category,
                 quantity: 1,
                 imageUrl: imageUrl,
+                reference: reference || '',
                 addedAt: new Date().toISOString()
             });
             this.showNotification(`${productName} - Agregado al carrito`);
@@ -512,7 +527,10 @@ class CotizacionCart {
             message += `*${category.toUpperCase()}*\n`;
 
             groupedItems[category].forEach((item) => {
-                message += `• ${item.name}\n`;
+                let line = `• ${item.name}`;
+                if (item.reference) line += ` (Ref: ${item.reference})`;
+                line += ` — Cant. ${item.quantity}\n`;
+                message += line;
             });
 
             message += '\n';
@@ -543,13 +561,9 @@ class CotizacionCart {
             );
         }
 
-        this.showNotification('Enviando cotización por WhatsApp...');
-
-        setTimeout(() => {
-            this.clearCart();
-            this.closeCart();
-            this.showNotification('Cotización enviada correctamente');
-        }, 2000);
+        // No cerrar el carrito ni limpiarlo: el usuario debe revisar el
+        // mensaje en WhatsApp y pulsar Enviar manualmente.
+        this.showNotification('El mensaje de cotización está listo en WhatsApp. Revísalo y pulsa Enviar.');
     }
 
     showNotification(message) {

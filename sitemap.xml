@@ -3,129 +3,129 @@
   <!-- Página principal -->
   <url>
     <loc>https://domedicosdelnorte.com/</loc>
-    <lastmod>2026-10-27</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   
   <!-- Categorías Principales -->
   <url>
-    <loc>https://domedicosdelnorte.com/hospitalario.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/hospitalario</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/movilidad.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/movilidad</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/repuestos.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/repuestos</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/diagnostico.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/diagnostico</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/insumos.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/insumos</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/especializados.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/especializados</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
 
   <!-- Guías y Recursos Técnicos (Blog) -->
   <url>
-    <loc>https://domedicosdelnorte.com/blog.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <loc>https://domedicosdelnorte.com/blog</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/blog/guia-mobiliario-clinico-barranquilla.html</loc>
-    <lastmod>2026-12-04</lastmod>
+    <loc>https://domedicosdelnorte.com/blog/guia-mobiliario-clinico-barranquilla</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/blog/guia-equipos-movilidad-barranquilla.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <loc>https://domedicosdelnorte.com/blog/guia-equipos-movilidad-barranquilla</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/blog/guia-insumos-hospitalarios-barranquilla.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <loc>https://domedicosdelnorte.com/blog/guia-insumos-hospitalarios-barranquilla</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/blog/guia-equipos-diagnostico-barranquilla.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <loc>https://domedicosdelnorte.com/blog/guia-equipos-diagnostico-barranquilla</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
 
   <!-- Landing Pages de Alta Intención (Long-Tail Local) -->
   <url>
-    <loc>https://domedicosdelnorte.com/sillas-de-ruedas-barranquilla.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <loc>https://domedicosdelnorte.com/sillas-de-ruedas-barranquilla</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/camas-hospitalarias-barranquilla.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <loc>https://domedicosdelnorte.com/camas-hospitalarias-barranquilla</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/tensiometros-fonendoscopios-barranquilla.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <loc>https://domedicosdelnorte.com/tensiometros-fonendoscopios-barranquilla</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/insumos-medicos-al-por-mayor-barranquilla.html</loc>
-    <lastmod>2026-12-05</lastmod>
+    <loc>https://domedicosdelnorte.com/insumos-medicos-al-por-mayor-barranquilla</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <!-- Páginas informativas y de contacto -->
   <url>
-    <loc>https://domedicosdelnorte.com/preguntas-frecuentes.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/preguntas-frecuentes</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/contacto.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/contacto</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/politica-privacidad.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/politica-privacidad</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://domedicosdelnorte.com/terminos-condiciones.html</loc>
-    <lastmod>2026-10-27</lastmod>
+    <loc>https://domedicosdelnorte.com/terminos-condiciones</loc>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
