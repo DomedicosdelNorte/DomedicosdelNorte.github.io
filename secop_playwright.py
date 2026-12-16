@@ -54,6 +54,7 @@ EXCLUDED_TERMS = [
 SESSION_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secop_session.json")
 INTERACTIVE_CAPTCHA = os.getenv("SECOP_INTERACTIVE_CAPTCHA", "false").lower() in ("1", "true", "yes")
 CAPTCHA_TIMEOUT = int(os.getenv("SECOP_CAPTCHA_TIMEOUT", "180"))
+CAPTCHA_CLEAR_TIMEOUT = int(os.getenv("SECOP_CAPTCHA_CLEAR_TIMEOUT", "60"))
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -239,14 +240,35 @@ def _save_storage_state(context):
         print(f"DEBUG WARNING: Could not save session state: {e}")
 
 
+def _wait_captcha_cleared(page, timeout=CAPTCHA_CLEAR_TIMEOUT):
+    """Poll until the challenge widget is gone (or timeout)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=3000)
+        except Exception:
+            pass
+        if not _looks_blocked(page):
+            return True
+        time.sleep(2)
+    return not _looks_blocked(page)
+
+
 def _wait_captcha_solved(page, context):
     """Interactive CAPTCHA assist: pause for manual solve, then persist session."""
+    if not _looks_blocked(page):
+        # No active challenge (e.g. session already cleared it) - nothing to solve
+        _save_storage_state(context)
+        return True
     print("[CAPTCHA DETECTED] Please solve the CAPTCHA in the browser window, then press ENTER in terminal to continue...")
     try:
         import sys, threading
         done = threading.Event()
         def _reader():
-            sys.stdin.readline()
+            try:
+                sys.stdin.readline()
+            except Exception:
+                pass
             done.set()
         t = threading.Thread(target=_reader, daemon=True)
         t.start()
@@ -256,14 +278,38 @@ def _wait_captcha_solved(page, context):
     except Exception as e:
         print(f"DEBUG WARNING: CAPTCHA prompt failed: {e}")
         return False
-    if _looks_blocked(page):
+    print("DEBUG: ENTER received - waiting for the challenge to clear...")
+    if not _wait_captcha_cleared(page):
         print("DEBUG WARNING: CAPTCHA still present after manual solve - aborting to API fallback")
         return False
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
     _save_storage_state(context)
     return True
 
 
 def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
+    """Public entry point. Runs the sync Playwright scraper in a dedicated
+    worker thread so it never collides with a running asyncio event loop in
+    the caller (google-auth/gspread/Jupyter can leave one active, which makes
+    sync_playwright raise 'Sync API inside the asyncio loop')."""
+    try:
+        import asyncio
+        loop = asyncio.get_event_loop()
+        if loop is not None and loop.is_running():
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                return ex.submit(_fetch_tenders_playwright_impl, days_offset).result()
+    except RuntimeError:
+        pass
+    except Exception as e:
+        print(f"DEBUG WARNING: event-loop check failed ({e}); running inline")
+    return _fetch_tenders_playwright_impl(days_offset)
+
+
+def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
     """Layer-1 scraper. Returns (tenders, error_msg).
 
     On any failure saves artifacts and returns an error string so the
@@ -305,27 +351,37 @@ def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
             if _looks_blocked(page):
                 if INTERACTIVE_CAPTCHA and not captcha_assisted:
                     captcha_assisted = True
-                    # Relaunch headed so the user can solve the challenge
+                    # Relaunch headed so the user can solve the challenge.
+                    # IMPORTANT: reuse the SAME sync_playwright instance `p` —
+                    # a nested `with sync_playwright()` would be stopped on exit
+                    # and leave the reassigned browser/page dead.
                     try:
                         browser.close()
                     except Exception:
                         pass
-                    with sync_playwright() as p2:
-                        browser2 = p2.chromium.launch(headless=False)
-                        ctx2 = browser2.new_context(
-                            user_agent=USER_AGENT,
-                            viewport={"width": 1366, "height": 900},
-                            locale="es-CO",
-                            storage_state=storage_state,
-                        )
-                        page2 = ctx2.new_page()
+                    ctx_kwargs2 = dict(
+                        user_agent=USER_AGENT,
+                        viewport={"width": 1366, "height": 900},
+                        locale="es-CO",
+                    )
+                    if storage_state:
+                        ctx_kwargs2["storage_state"] = storage_state
+                    browser2 = p.chromium.launch(headless=False)
+                    ctx2 = browser2.new_context(**ctx_kwargs2)
+                    page2 = ctx2.new_page()
+                    try:
                         page2.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
-                        if _wait_captcha_solved(page2, ctx2):
-                            browser, ctx, page = browser2, ctx2, page2
-                            _human_delay()
-                        else:
+                    except Exception as nav_err:
+                        print(f"DEBUG WARNING: CAPTCHA relaunch navigation failed: {nav_err}")
+                    if _wait_captcha_solved(page2, ctx2):
+                        browser, ctx, page = browser2, ctx2, page2
+                        _human_delay()
+                    else:
+                        try:
                             browser2.close()
-                            return [], "captcha_unsolved"
+                        except Exception:
+                            pass
+                        return [], "captcha_unsolved"
                 else:
                     _save_debug(page)
                     return [], "blocked_or_captcha"
