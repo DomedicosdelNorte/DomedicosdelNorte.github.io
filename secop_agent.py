@@ -101,7 +101,12 @@ MEDICAL_KEYWORDS = [
     'material quirurgico', 'material quirúrgico',
     'biomedico', 'biomédico', 'hospitalario', 'ortoped',
     'mobiliario hospitalario', 'movilidad reducida', 'monitor de signos',
-    'monitor de paciente', 'monitores de paciente'
+    'monitor de paciente', 'monitores de paciente',
+    # Specific medical devices (mirror secop_playwright MEDICAL_KEYWORDS)
+    'desfibrilador', 'electrocardiografo', 'succionador',
+    'tensiometro', 'oximetro', 'pulsoximetro', 'glucometro',
+    'fonendoscopio', 'estetoscopio', 'ecografo', 'autoclave',
+    'incubadora', 'hiperbarica', 'oxigenoterapia', 'respirador'
 ]
 
 # Generic Furniture/Supply Keywords - these alone do NOT qualify a tender.
@@ -173,6 +178,15 @@ NON_MEDICAL_SECTOR_FILTERS = [
     'mantenimiento de vias', 'mantenimiento de vías', 'red vial',
     'demarcacion', 'demarcación', 'semaforizacion', 'semaforización',
     'andenes', 'andén', 'cunetas', 'box culvert',
+    # Civil/structural engineering (bridges, buildings, soil, roads)
+    'puente', 'estructural', 'estructura', 'cimentacion', 'geotecnia',
+    'topograf', 'predial', 'catastro', 'suelo', 'estribo', 'tablero',
+    'movimiento de tierras', 'andenes', 'andén',
+    # IT / computing / office technology
+    'comput', 'informatica', 'software', 'licencia', 'impresora',
+    'toner', 'tinta', 'servidor', 'router', 'switch', 'firewall',
+    'videovigilancia', 'camara de seguridad', 'camara ip',
+    'telefonia', 'pbx', 'internet',
     # Records / archive management services
     'gestion documental', 'gestión documental', 'documental',
     'gestion de archivos', 'gestión de archivos', 'archivo',
