@@ -1248,10 +1248,23 @@ def main():
     # Hoja 1 combines two sources:
     #  - jbjy-vk9h contracts in open/pre-execution states (Aprobado, En aprobación, enviado Proveedor)
     #  - p6dx-8zbt procesos de contratación still open for bids/quotes
+    # Layer 1: Playwright direct SECOP II portal scrape (human-paced).
+    # Layer 2: datos.gov.co Open Data API fallback (existing logic below).
+    playwright_tenders, pw_error = [], None
+    try:
+        from secop_playwright import fetch_tenders_playwright
+        playwright_tenders, pw_error = fetch_tenders_playwright()
+    except Exception as e:
+        pw_error = f"import_or_call:{type(e).__name__}"
+        print(f"DEBUG WARNING: Playwright layer unavailable: {pw_error}")
+
+    if pw_error:
+        print(f"DEBUG: Playwright layer failed ({pw_error}) - falling back to Open Data API")
+
     tenders_opportunities = fetch_tenders(days_offset=DAYS_TO_FILTER) or []
     procesos_opportunities = fetch_procesos(days_offset=DAYS_TO_FILTER) or []
-    all_opportunities = tenders_opportunities + procesos_opportunities
-    print(f"DEBUG: Hoja 1 sources - contracts: {len(tenders_opportunities)}, procesos: {len(procesos_opportunities)}")
+    all_opportunities = playwright_tenders + tenders_opportunities + procesos_opportunities
+    print(f"DEBUG: Hoja 1 sources - playwright: {len(playwright_tenders)}, contracts: {len(tenders_opportunities)}, procesos: {len(procesos_opportunities)}")
 
     if all_opportunities:
         print("DEBUG: Filtering for Hoja 1 (all modalities, Caribbean region, medical filter, open states)...")
