@@ -907,7 +907,7 @@ def append_tenders_to_sheet(client, tenders):
         oportunidades_headers = [
             "ID Proceso", "Fecha Publicación", "Entidad", "Objeto del Contrato",
             "Presupuesto (COP)", "Enlace SECOP II", "Modalidad", "Estado del Proceso",
-            "Estado Interno", "Asignado A"
+            "Estado Interno", "Asignado A", "Departamento"
         ]
 
         worksheet = ensure_worksheet_exists(sheet, WORKSHEET_OPORTUNIDADES, oportunidades_headers)
@@ -957,10 +957,11 @@ def append_tenders_to_sheet(client, tenders):
                 tender.get('modalidad') or 'N/A',                                # G: Modalidad
                 tender.get('estado') or 'N/A',                                   # H: Estado del Proceso
                 "Nuevo",                                                         # I: Estado Interno
-                ""                                                               # J: Asignado A
+                "",                                                              # J: Asignado A
+                tender.get('departamento') or 'N/A'                               # K: Departamento
             ]
-            if len(row_data) != 10:
-                print(f"DEBUG WARNING: Row data has {len(row_data)} columns, expected 10")
+            if len(row_data) != 11:
+                print(f"DEBUG WARNING: Row data has {len(row_data)} columns, expected 11")
             rows_to_insert.append(row_data)
             print(f"DEBUG: Prepared tender for insertion: {tender_id} date: {fecha_pub} modalidad: {tender.get('modalidad', 'N/A')}")
 
@@ -968,7 +969,7 @@ def append_tenders_to_sheet(client, tenders):
             try:
                 start_row = 2
                 end_row = start_row + len(rows_to_insert) - 1
-                range_name = f"A{start_row}:J{end_row}"
+                range_name = f"A{start_row}:K{end_row}"
                 worksheet.update(range_name, rows_to_insert)
                 print(f"DEBUG: Successfully inserted {len(rows_to_insert)} new tenders at rows 2-{end_row}")
             except Exception as update_error:
@@ -1082,7 +1083,7 @@ def clean_invalid_rows(client):
         oportunidades_headers = [
             "ID Proceso", "Fecha Publicación", "Entidad", "Objeto del Contrato",
             "Presupuesto (COP)", "Enlace SECOP II", "Modalidad", "Estado del Proceso",
-            "Estado Interno", "Asignado A"
+            "Estado Interno", "Asignado A", "Departamento"
         ]
         worksheet = ensure_worksheet_exists(sheet, WORKSHEET_OPORTUNIDADES, oportunidades_headers)
         if not worksheet:
@@ -1248,10 +1249,23 @@ def main():
     # Hoja 1 combines two sources:
     #  - jbjy-vk9h contracts in open/pre-execution states (Aprobado, En aprobación, enviado Proveedor)
     #  - p6dx-8zbt procesos de contratación still open for bids/quotes
+    # Layer 1: Playwright direct SECOP II portal scrape (human-paced).
+    # Layer 2: datos.gov.co Open Data API fallback (existing logic below).
+    playwright_tenders, pw_error = [], None
+    try:
+        from secop_playwright import fetch_tenders_playwright
+        playwright_tenders, pw_error = fetch_tenders_playwright()
+    except Exception as e:
+        pw_error = f"import_or_call:{type(e).__name__}"
+        print(f"DEBUG WARNING: Playwright layer unavailable: {pw_error}")
+
+    if pw_error:
+        print(f"DEBUG: Playwright layer failed ({pw_error}) - falling back to Open Data API")
+
     tenders_opportunities = fetch_tenders(days_offset=DAYS_TO_FILTER) or []
     procesos_opportunities = fetch_procesos(days_offset=DAYS_TO_FILTER) or []
-    all_opportunities = tenders_opportunities + procesos_opportunities
-    print(f"DEBUG: Hoja 1 sources - contracts: {len(tenders_opportunities)}, procesos: {len(procesos_opportunities)}")
+    all_opportunities = playwright_tenders + tenders_opportunities + procesos_opportunities
+    print(f"DEBUG: Hoja 1 sources - playwright: {len(playwright_tenders)}, contracts: {len(tenders_opportunities)}, procesos: {len(procesos_opportunities)}")
 
     if all_opportunities:
         print("DEBUG: Filtering for Hoja 1 (all modalities, Caribbean region, medical filter, open states)...")

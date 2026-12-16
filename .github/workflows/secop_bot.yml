@@ -11,23 +11,41 @@ on:
 jobs:
   secop-monitor:
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-      
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-      
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('secop_playwright.py', '.github/workflows/secop_bot.yml') }}
+          restore-keys: playwright-chromium-${{ runner.os }}-
+
       - name: Install dependencies
         run: |
-          python -m pip install requests gspread google-auth
-      
+          python -m pip install requests gspread google-auth playwright
+          python -m playwright install chromium --with-deps
+
       - name: Run SECOP II Agent
         env:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
           SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+          LOOKBACK_DAYS: '14'
         run: |
           python secop_agent.py
+
+      - name: Upload failure diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: secop-debug-artifacts
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 14

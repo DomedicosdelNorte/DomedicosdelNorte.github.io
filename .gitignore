@@ -6,3 +6,5 @@ secop-bot-*.json
 **/.DS_Store
 index-backup.html
 zip\ 
+secop_session.json
+artifacts/
