@@ -165,7 +165,19 @@ NON_MEDICAL_SECTOR_FILTERS = [
     'fitotecnia', 'grupo de investigacion', 'grupo de investigación',
     'proyecto ambiental', 'institucion educativa', 'institución educativa',
     'suministro de transporte', 'material logistico', 'material logístico',
-    'publicitario', 'preimpreso'
+    'publicitario', 'preimpreso',
+    # Civil works / public infrastructure (not medical supplies)
+    'obra civil', 'obra publica', 'obra pública', 'paviment', 'vial',
+    'acueducto', 'alcantarillado', 'irrigacion', 'irrigación',
+    'construccion', 'construcción', 'adecuacion', 'adecuación',
+    'mantenimiento de vias', 'mantenimiento de vías', 'red vial',
+    'demarcacion', 'demarcación', 'semaforizacion', 'semaforización',
+    'andenes', 'andén', 'cunetas', 'box culvert',
+    # Records / archive management services
+    'gestion documental', 'gestión documental', 'documental',
+    'gestion de archivos', 'gestión de archivos', 'archivo',
+    'depósito documental', 'deposito documental', 'microfilm',
+    'digitalizacion', 'digitalización'
 ]
 
 # Negative Filter - HR/Staffing/Non-Supply Services (case-insensitive, accent-normalized)
@@ -861,7 +873,11 @@ def ensure_worksheet_exists(sheet, title, headers):
         header_row = worksheet.row_values(1)
         if header_row != headers:
             print(f"DEBUG WARNING: Headers mismatch in '{title}', updating...")
-            worksheet.update_row(1, headers)
+            # Write the full header range explicitly: update_row() can be
+            # truncated to the worksheet's current col_count, which would
+            # silently drop appended columns (e.g. 'Departamento' in K).
+            last_col = chr(ord('A') + len(headers) - 1)
+            worksheet.update(f"A1:{last_col}1", [headers])
 
         return worksheet
     except gspread.WorksheetNotFound:
