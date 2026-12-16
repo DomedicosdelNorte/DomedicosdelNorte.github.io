@@ -98,12 +98,28 @@ def _looks_blocked(page):
         url = page.url.lower()
         if "captcha" in url or "challenge" in url or "cloudflare" in url:
             return True
-        # Image-selection / reCAPTCHA widgets or iframes
+        # Image-selection / reCAPTCHA widgets or iframes.
+        # IMPORTANT: only VISIBLE elements count - SECOP II pages carry an
+        # invisible reCAPTCHA badge iframe on every page, which previously
+        # made _looks_blocked() return True forever after the challenge was
+        # already solved.
         try:
-            if page.locator(
+            frames = page.locator(
                 "iframe[src*='captcha'], iframe[src*='recaptcha'], "
-                "iframe[src*='hcaptcha'], [class*='captcha'], [id*='captcha'], "
-                "img[src*='captcha'], .g-recaptcha"
+                "iframe[src*='hcaptcha'], iframe[src*='challenge']"
+            )
+            visible_frames = 0
+            for i in range(min(frames.count(), 15)):
+                try:
+                    if frames.nth(i).is_visible():
+                        visible_frames += 1
+                except Exception:
+                    continue
+            if visible_frames:
+                return True
+            if page.locator(
+                "[class*='captcha']:visible, [id*='captcha']:visible, "
+                ".g-recaptcha:visible, img[src*='captcha']:visible"
             ).count() > 0:
                 return True
         except Exception:
@@ -240,8 +256,26 @@ def _save_storage_state(context):
         print(f"DEBUG WARNING: Could not save session state: {e}")
 
 
+def _secop_ui_ready(page):
+    """True when the SECOP II search UI or results table is present - meaning
+    navigation succeeded and scraping can proceed even if a residual
+    (invisible) challenge widget remains in the DOM."""
+    try:
+        return page.locator(
+            "select, button[type='submit'], input[type='submit'], "
+            "table tbody tr, [class*='result'], [class*='grid']"
+        ).count() > 0
+    except Exception:
+        return False
+
+
 def _wait_captcha_cleared(page, timeout=CAPTCHA_CLEAR_TIMEOUT):
-    """Poll until the challenge widget is gone (or timeout)."""
+    """Poll until the challenge widget is gone (or timeout).
+
+    Does NOT hard-abort on timeout: if the SECOP II search UI / results
+    table is already loaded, the page is considered usable - the residual
+    widget is typically the invisible reCAPTCHA badge, not an active block.
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
@@ -251,6 +285,10 @@ def _wait_captcha_cleared(page, timeout=CAPTCHA_CLEAR_TIMEOUT):
         if not _looks_blocked(page):
             return True
         time.sleep(2)
+    # Timeout reached - give the UI one last chance before giving up
+    if _secop_ui_ready(page):
+        print("DEBUG: CAPTCHA clear timeout reached but SECOP UI is loaded - proceeding anyway")
+        return True
     return not _looks_blocked(page)
 
 
