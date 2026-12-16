@@ -907,7 +907,7 @@ def append_tenders_to_sheet(client, tenders):
         oportunidades_headers = [
             "ID Proceso", "Fecha Publicación", "Entidad", "Objeto del Contrato",
             "Presupuesto (COP)", "Enlace SECOP II", "Modalidad", "Estado del Proceso",
-            "Estado Interno", "Asignado A"
+            "Estado Interno", "Asignado A", "Departamento"
         ]
 
         worksheet = ensure_worksheet_exists(sheet, WORKSHEET_OPORTUNIDADES, oportunidades_headers)
@@ -957,10 +957,11 @@ def append_tenders_to_sheet(client, tenders):
                 tender.get('modalidad') or 'N/A',                                # G: Modalidad
                 tender.get('estado') or 'N/A',                                   # H: Estado del Proceso
                 "Nuevo",                                                         # I: Estado Interno
-                ""                                                               # J: Asignado A
+                "",                                                              # J: Asignado A
+                tender.get('departamento') or 'N/A'                               # K: Departamento
             ]
-            if len(row_data) != 10:
-                print(f"DEBUG WARNING: Row data has {len(row_data)} columns, expected 10")
+            if len(row_data) != 11:
+                print(f"DEBUG WARNING: Row data has {len(row_data)} columns, expected 11")
             rows_to_insert.append(row_data)
             print(f"DEBUG: Prepared tender for insertion: {tender_id} date: {fecha_pub} modalidad: {tender.get('modalidad', 'N/A')}")
 
@@ -968,7 +969,7 @@ def append_tenders_to_sheet(client, tenders):
             try:
                 start_row = 2
                 end_row = start_row + len(rows_to_insert) - 1
-                range_name = f"A{start_row}:J{end_row}"
+                range_name = f"A{start_row}:K{end_row}"
                 worksheet.update(range_name, rows_to_insert)
                 print(f"DEBUG: Successfully inserted {len(rows_to_insert)} new tenders at rows 2-{end_row}")
             except Exception as update_error:
@@ -1082,7 +1083,7 @@ def clean_invalid_rows(client):
         oportunidades_headers = [
             "ID Proceso", "Fecha Publicación", "Entidad", "Objeto del Contrato",
             "Presupuesto (COP)", "Enlace SECOP II", "Modalidad", "Estado del Proceso",
-            "Estado Interno", "Asignado A"
+            "Estado Interno", "Asignado A", "Departamento"
         ]
         worksheet = ensure_worksheet_exists(sheet, WORKSHEET_OPORTUNIDADES, oportunidades_headers)
         if not worksheet:

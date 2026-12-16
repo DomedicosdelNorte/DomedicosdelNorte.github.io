@@ -86,12 +86,29 @@ def _save_debug(page, prefix="debug_secop"):
 
 
 def _looks_blocked(page):
+    """Detect WAF/CAPTCHA blocks, including image-selection challenges.
+    Checked once per navigation step; on True the scraper aborts immediately
+    (no retries) so the caller can fall back to the Socrata API."""
     try:
         url = page.url.lower()
         if "captcha" in url or "challenge" in url or "cloudflare" in url:
             return True
+        # Image-selection / reCAPTCHA widgets or iframes
+        try:
+            if page.locator(
+                "iframe[src*='captcha'], iframe[src*='recaptcha'], "
+                "iframe[src*='hcaptcha'], [class*='captcha'], [id*='captcha'], "
+                "img[src*='captcha'], .g-recaptcha"
+            ).count() > 0:
+                return True
+        except Exception:
+            pass
         body = _norm(page.locator("body").inner_text(timeout=3000)[:3000])
-        return any(k in body for k in ("verify you are human", "captcha", "access denied", "403"))
+        return any(k in body for k in (
+            "verify you are human", "captcha", "access denied", "403",
+            "no soy un robot", "seleccione las imagenes", "seleccione las imágenes",
+            "comprobar que usted es", "unusual traffic",
+        ))
     except Exception:
         return False
 
