@@ -51,6 +51,10 @@ EXCLUDED_TERMS = [
     "alimentos", "eventos", "publicidad", "software", "licencia",
 ]
 
+SESSION_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secop_session.json")
+INTERACTIVE_CAPTCHA = os.getenv("SECOP_INTERACTIVE_CAPTCHA", "false").lower() in ("1", "true", "yes")
+CAPTCHA_TIMEOUT = int(os.getenv("SECOP_CAPTCHA_TIMEOUT", "180"))
+
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
@@ -216,6 +220,49 @@ def _row_to_tender(row, index):
     }
 
 
+def _load_storage_state():
+    try:
+        if os.path.exists(SESSION_PATH):
+            import json as _json
+            with open(SESSION_PATH, "r", encoding="utf-8") as fh:
+                return _json.load(fh)
+    except Exception as e:
+        print(f"DEBUG WARNING: Could not load session state: {e}")
+    return None
+
+
+def _save_storage_state(context):
+    try:
+        context.storage_state(path=SESSION_PATH)
+        print(f"DEBUG: Session state saved to {SESSION_PATH}")
+    except Exception as e:
+        print(f"DEBUG WARNING: Could not save session state: {e}")
+
+
+def _wait_captcha_solved(page, context):
+    """Interactive CAPTCHA assist: pause for manual solve, then persist session."""
+    print("[CAPTCHA DETECTED] Please solve the CAPTCHA in the browser window, then press ENTER in terminal to continue...")
+    try:
+        import sys, threading
+        done = threading.Event()
+        def _reader():
+            sys.stdin.readline()
+            done.set()
+        t = threading.Thread(target=_reader, daemon=True)
+        t.start()
+        if not done.wait(timeout=CAPTCHA_TIMEOUT):
+            print("DEBUG WARNING: CAPTCHA assist timed out - aborting to API fallback")
+            return False
+    except Exception as e:
+        print(f"DEBUG WARNING: CAPTCHA prompt failed: {e}")
+        return False
+    if _looks_blocked(page):
+        print("DEBUG WARNING: CAPTCHA still present after manual solve - aborting to API fallback")
+        return False
+    _save_storage_state(context)
+    return True
+
+
 def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
     """Layer-1 scraper. Returns (tenders, error_msg).
 
@@ -230,13 +277,23 @@ def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
     tenders = []
     error = None
     try:
+        storage_state = _load_storage_state()
+        headless = True
+        # Interactive mode: run headed when there is no saved session yet
+        if INTERACTIVE_CAPTCHA and not storage_state:
+            headless = False
+            print("DEBUG: SECOP_INTERACTIVE_CAPTCHA=true and no session - launching headed browser")
+        captcha_assisted = False
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            ctx = browser.new_context(
+            browser = p.chromium.launch(headless=headless)
+            ctx_kwargs = dict(
                 user_agent=USER_AGENT,
                 viewport={"width": 1366, "height": 900},
                 locale="es-CO",
             )
+            if storage_state:
+                ctx_kwargs["storage_state"] = storage_state
+            ctx = browser.new_context(**ctx_kwargs)
             page = ctx.new_page()
             print(f"DEBUG: Playwright navigating to {SECOP_URL}")
             resp = page.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
@@ -246,8 +303,32 @@ def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
                 _save_debug(page)
                 return [], f"http_{resp.status}"
             if _looks_blocked(page):
-                _save_debug(page)
-                return [], "blocked_or_captcha"
+                if INTERACTIVE_CAPTCHA and not captcha_assisted:
+                    captcha_assisted = True
+                    # Relaunch headed so the user can solve the challenge
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
+                    with sync_playwright() as p2:
+                        browser2 = p2.chromium.launch(headless=False)
+                        ctx2 = browser2.new_context(
+                            user_agent=USER_AGENT,
+                            viewport={"width": 1366, "height": 900},
+                            locale="es-CO",
+                            storage_state=storage_state,
+                        )
+                        page2 = ctx2.new_page()
+                        page2.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
+                        if _wait_captcha_solved(page2, ctx2):
+                            browser, ctx, page = browser2, ctx2, page2
+                            _human_delay()
+                        else:
+                            browser2.close()
+                            return [], "captcha_unsolved"
+                else:
+                    _save_debug(page)
+                    return [], "blocked_or_captcha"
 
             # Apply Caribbean department filter if the UI exposes it
             try:
@@ -279,8 +360,15 @@ def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
                 pass
 
             if _looks_blocked(page):
-                _save_debug(page)
-                return [], "blocked_after_search"
+                if INTERACTIVE_CAPTCHA and not captcha_assisted:
+                    if _wait_captcha_solved(page, ctx):
+                        captcha_assisted = True
+                        _human_delay()
+                    else:
+                        return [], "captcha_unsolved"
+                else:
+                    _save_debug(page)
+                    return [], "blocked_after_search"
 
             # Paginate with human pacing and page cap
             for page_num in range(1, MAX_PAGES + 1):
@@ -311,6 +399,7 @@ def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
                 except Exception:
                     break
 
+            _save_storage_state(ctx)
             browser.close()
 
         if not tenders:
