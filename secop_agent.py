@@ -106,7 +106,10 @@ MEDICAL_KEYWORDS = [
     'desfibrilador', 'electrocardiografo', 'succionador',
     'tensiometro', 'oximetro', 'pulsoximetro', 'glucometro',
     'fonendoscopio', 'estetoscopio', 'ecografo', 'autoclave',
-    'incubadora', 'hiperbarica', 'oxigenoterapia', 'respirador'
+    'incubadora', 'hiperbarica', 'oxigenoterapia', 'respirador',
+    # Respiratory / oxygen therapy
+    'oxigeno medicinal', 'oxigeno', 'concentrador', 'concentradores',
+    'respiratorio', 'ventilador', 'ventilacion mecanica', 'ventilación mecánica'
 ]
 
 # Generic Furniture/Supply Keywords - these alone do NOT qualify a tender.
@@ -187,6 +190,9 @@ NON_MEDICAL_SECTOR_FILTERS = [
     'toner', 'tinta', 'servidor', 'router', 'switch', 'firewall',
     'videovigilancia', 'camara de seguridad', 'camara ip',
     'telefonia', 'pbx', 'internet',
+    # Industrial gases (not medical oxygen)
+    'oxigeno industrial', 'gas industrial', 'acetileno', 'soldadura',
+    'ventilador de techo', 'ventiladores de techo', 'ventilador industrial',
     # Records / archive management services
     'gestion documental', 'gestión documental', 'documental',
     'gestion de archivos', 'gestión de archivos', 'archivo',
@@ -1250,7 +1256,8 @@ def main():
     print(f"DEBUG: Current time (Colombia): {datetime.now(COLOMBIA_TZ).strftime('%Y-%m-%d %H:%M:%S %Z')}")
     print(f"DEBUG: Hoja 1 filter window: Last {DAYS_TO_FILTER} days (2 months)")
     print(f"DEBUG: Inteligencia de Compras filter window: Last {DAYS_INTELLIGENCE} days (12 months)")
-    print(f"DEBUG: Target Departments: {', '.join([d.capitalize() for d in CARIBBEAN_DEPARTMENTS[:8]])}")
+    _depts_display = sorted({d.replace('á','a').title() for d in CARIBBEAN_DEPARTMENTS})
+    print(f"DEBUG: Target Departments: {', '.join(_depts_display)}")
     print(f"DEBUG: Priority Entities: {len(PRIORITY_ENTITIES)} NITs configured")
     print(f"DEBUG: UNSPSC Codes: {len(UNSPSC_EXACT_CODES)} exact codes, {len(UNSPSC_FAMILY_PREFIXES)} family prefixes")
     print("DEBUG: All Procurement Modalities: Licitación Pública, Subasta Inversa, Mínima Cuantía, Contratación Directa, Régimen Especial")
