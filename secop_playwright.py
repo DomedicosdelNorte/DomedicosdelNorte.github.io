@@ -139,6 +139,8 @@ def _extract_rows(page):
     rows = []
     # SECOP II renders result cards/rows; try common containers first
     selectors = [
+        f"{GRID_SELECTOR} tbody tr",
+        "table.VortalGrid tr",
         "table tbody tr",
         ".table tbody tr",
         "[class*='result'] [class*='item']",
@@ -153,15 +155,22 @@ def _extract_rows(page):
             if count:
                 for i in range(min(count, 100)):
                     el = els.nth(i)
-                    text = _norm(el.inner_text(timeout=2000))
+                    try:
+                        # Skip header rows and the "no results" empty-state row
+                        if el.locator("th").count() > 0:
+                            continue
+                        text = _norm(el.inner_text(timeout=2000))
+                    except Exception:
+                        continue
+                    if not text or len(text) <= 30 or "no existen resultados" in text:
+                        continue
                     href = ""
                     try:
                         link = el.locator("a[href]").first
                         href = link.get_attribute("href", timeout=1000) or ""
                     except Exception:
                         pass
-                    if text and len(text) > 30:
-                        rows.append({"text": text, "url": href})
+                    rows.append({"text": text, "url": href})
                 if rows:
                     return rows
         except Exception:
@@ -180,12 +189,18 @@ def _row_to_tender(row, index):
     if not pid:
         pid = f"SECOP-PW-{index}"
 
-    # Department detection
+    # Department detection: row text first, then the region filter hint
     dept = ""
     for d in CARIBBEAN_DEPARTMENTS_UI:
         if _norm(d) in text:
             dept = d
             break
+    if not dept:
+        hint = row.get("_region_hint") or ""
+        for d in CARIBBEAN_DEPARTMENTS_UI:
+            if _norm(d) == _norm(hint):
+                dept = d
+                break
 
     # Deadline: look for date patterns dd/mm/yyyy or yyyy-mm-dd
     deadline = ""
@@ -329,6 +344,24 @@ def _wait_captcha_solved(page, context):
     return True
 
 
+def _first_visible(page, selector, timeout=1500):
+    """Return the first VISIBLE locator matching any candidate selector."""
+    for sel in selector if isinstance(selector, (list, tuple)) else [selector]:
+        try:
+            loc = page.locator(sel)
+            n = loc.count()
+            for i in range(min(n, 10)):
+                cand = loc.nth(i)
+                try:
+                    if cand.is_visible(timeout=timeout):
+                        return cand
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    return None
+
+
 def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS, exclude_ids=None, relevance_fn=None):
     """Public entry point. Runs the sync Playwright scraper in a dedicated
     worker thread so it never collides with a running asyncio event loop in
@@ -363,11 +396,26 @@ NICHE_KEYWORDS = [
 KEYWORD_MAX_PAGES = int(os.getenv("SECOP_KEYWORD_MAX_PAGES", "2"))
 MAX_DETAIL_VISITS = int(os.getenv("MAX_PLAYWRIGHT_DETAILS", "15"))
 SECOP_BASE = "https://community.secop.gov.co"
-SEARCH_INPUT_SELECTOR = (
-    "input[type='search'], input[name*='buscar'], input[id*='buscar'], "
-    "input[placeholder*='buscar'], input[placeholder*='palabra'], "
-    "input[placeholder*='Buscar'], form input[type='text']"
-)
+# Verified against live SECOP II DOM (artifacts/debug_secop_empty.html):
+# the advanced-search panel (trAdvancedSearchParams, display:block) is the
+# visible one; the quick-search panel is display:none. Candidates are tried
+# in order and the first VISIBLE one is used.
+SEARCH_INPUT_CANDIDATES = [
+    "#txtProcedureDataAdvancedSearch",
+    "#txtAllWords2Search",
+    "input[type='search']",
+    "input[placeholder*='Buscar']",
+    "input[name*='buscar']",
+    "form input[type='text']",
+]
+SEARCH_BUTTON_CANDIDATES = [
+    "#btnSearchButton",
+    "#btnGoButton",
+    "button[type='submit']",
+    "input[type='submit']",
+    "button:has-text('Buscar')",
+]
+GRID_SELECTOR = "table.VortalGrid"
 
 
 def _keyword_rotation():
@@ -516,43 +564,53 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                     _save_debug(page)
                     return [], "blocked_or_captcha"
 
-            # --- Native filters: Caribbean departments + open state + window
+            # --- Native filters verified against live SECOP II DOM ---
             dept_filter_applied = False
-            try:
-                dept_select = page.locator(
-                    "select[name*='departamento'], select[id*='departamento'], "
-                    "[class*='departamento'] select"
-                ).first
-                print(f"DEBUG: Department filter candidates: {dept_select.count()}")
-                if dept_select.count():
-                    for dept in CARIBBEAN_DEPARTMENTS_UI:
-                        try:
-                            dept_select.select_option(label=dept, timeout=1500)
-                            dept_filter_applied = True
-                            print(f"DEBUG: Selected department filter: {dept}")
-                            _human_delay(0.8, 1.5)
-                        except Exception as dept_err:
-                            print(f"DEBUG: Could not select department {dept}: {dept_err}")
-                            continue
-            except Exception as filt_err:
-                print(f"DEBUG: Department filter step failed: {filt_err}")
 
-            # Open-state filter if the UI exposes it
+            # Open-state filter: #selRequestStatus -> "Publicado" (value 50)
             try:
-                state_select = page.locator(
-                    "select[name*='estado'], select[id*='estado'], "
-                    "select[name*='situacion'], [class*='estado'] select"
-                ).first
+                state_select = page.locator("#selRequestStatus").first
                 if state_select.count():
-                    for label in ("Publicado - Presentación de oferta", "Publicado", "Abierto"):
+                    try:
+                        state_select.select_option(label="Publicado", timeout=1500)
+                        print("DEBUG: Selected state filter: Publicado")
+                    except Exception:
                         try:
-                            state_select.select_option(label=label, timeout=1200)
-                            print(f"DEBUG: Selected state filter: {label}")
-                            break
-                        except Exception:
-                            continue
+                            state_select.select_option(value="50", timeout=1000)
+                            print("DEBUG: Selected state filter: Publicado (value=50)")
+                        except Exception as e2:
+                            print(f"DEBUG: Could not set state filter: {e2}")
             except Exception as state_err:
                 print(f"DEBUG: State filter step failed: {state_err}")
+
+            # Publish-date window: #dtmbPublishDateFrom_txt (dd/mm/yyyy h:mm AM)
+            try:
+                date_from = page.locator("#dtmbPublishDateFrom_txt").first
+                if date_from.count() and date_from.is_visible(timeout=1000):
+                    cutoff = (datetime.now(COLOMBIA_TZ) - timedelta(days=days_offset))
+                    date_str = cutoff.strftime("%d/%m/%Y 12:00 AM")
+                    date_from.fill(date_str, timeout=2000)
+                    try:
+                        date_from.press("Tab")
+                    except Exception:
+                        pass
+                    print(f"DEBUG: Publish date from set to {date_str}")
+            except Exception as date_err:
+                print(f"DEBUG: Publish date filter step failed: {date_err}")
+
+            # Department: no dropdown exists - #txtRegion is a free-text
+            # "region" field. It is set per-keyword below (rotating through
+            # the 7 Caribbean departments) to keep request volume low.
+            region_input = page.locator("#txtRegion").first
+            dept_select_fallback = page.locator(
+                "select[name*='departamento'], select[id*='departamento']"
+            ).first
+            if dept_select_fallback.count():
+                try:
+                    dept_select_fallback.select_option(label=CARIBBEAN_DEPARTMENTS_UI[0], timeout=1000)
+                    dept_filter_applied = True
+                except Exception:
+                    pass
 
             def _harvest_rows(max_pages):
                 """Extract rows from current page + paginate (bounded)."""
@@ -566,68 +624,87 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                     try:
                         nxt = page.locator(
                             "a:has-text('Siguiente'), a:has-text('Next'), "
-                            "li.next a, .pagination a:last-child"
+                            "li.next a, .pagination a:last-child, "
+                            f"{GRID_SELECTOR} ~ * a"
                         ).first
                         if nxt.count() and "disabled" not in (nxt.get_attribute("class") or ""):
                             nxt.click()
                             _human_delay(2.0, 3.5)
-                            page.wait_for_load_state("networkidle", timeout=20000)
+                            try:
+                                page.wait_for_load_state("networkidle", timeout=15000)
+                            except Exception:
+                                page.wait_for_timeout(2500)
                         else:
                             break
                     except Exception:
                         break
                 return collected
 
-            # --- Stage 1: niche keyword searches (rotated daily)
+            # --- Stage 1: niche keyword searches (rotated daily) ---
             raw_rows = {}
-            search_input = page.locator(SEARCH_INPUT_SELECTOR).first
+            search_input = _first_visible(page, SEARCH_INPUT_CANDIDATES)
+            print(f"DEBUG: Visible search input: {'found' if search_input is not None else 'NONE'}")
             keywords = _keyword_rotation()
             print(f"DEBUG: Niche keyword rotation: {keywords}")
 
-            def _collect():
+            def _collect(region_hint=""):
                 for row in _extract_rows(page):
                     key = row.get("url") or row["text"][:120]
+                    if region_hint:
+                        row.setdefault("_region_hint", region_hint)
                     raw_rows.setdefault(key, row)
 
             searches_run = 0
-            if search_input.count():
-                for kw in keywords:
+            if search_input is not None:
+                for i, kw in enumerate(keywords):
                     try:
+                        # Pair each keyword with a rotating Caribbean region
+                        dept = CARIBBEAN_DEPARTMENTS_UI[i % len(CARIBBEAN_DEPARTMENTS_UI)]
+                        if region_input.count():
+                            try:
+                                region_input.fill(dept, timeout=1500)
+                                dept_filter_applied = True
+                            except Exception as reg_err:
+                                print(f"DEBUG: region fill failed for {dept}: {reg_err}")
                         search_input.fill(kw, timeout=3000)
                         _human_delay(0.5, 1.2)
-                        try:
-                            search_input.press("Enter")
-                        except Exception:
-                            btn = page.locator(
-                                "button[type='submit'], input[type='submit'], "
-                                "button:has-text('Buscar')"
-                            ).first
-                            if btn.count():
+                        btn = _first_visible(page, SEARCH_BUTTON_CANDIDATES, timeout=800)
+                        if btn is not None:
+                            try:
                                 btn.click()
-                        _human_delay(2.0, 3.5)
-                        page.wait_for_load_state("domcontentloaded", timeout=20000)
+                            except Exception:
+                                search_input.press("Enter")
+                        else:
+                            search_input.press("Enter")
+                        # SECOP II searches via AJAX (getAction) - no navigation,
+                        # so wait on a fixed human-paced delay + network quiet.
+                        _human_delay(2.5, 4.0)
+                        try:
+                            page.wait_for_load_state("networkidle", timeout=12000)
+                        except Exception:
+                            page.wait_for_timeout(2000)
                         searches_run += 1
-                        print(f"DEBUG: keyword search #{searches_run}: '{kw}' -> {page.url}")
+                        print(f"DEBUG: keyword search #{searches_run}: '{kw}' region='{dept}' -> {page.url}")
                         if _looks_blocked(page):
                             print(f"DEBUG WARNING: blocked during keyword '{kw}'")
                             break
-                        _collect()
+                        _collect(region_hint=dept)
                         _harvest_rows(KEYWORD_MAX_PAGES)
-                        _collect()
+                        _collect(region_hint=dept)
                         _human_delay(1.5, 3.0)
                     except Exception as kw_err:
                         print(f"DEBUG WARNING: keyword '{kw}' search failed: {kw_err}")
                         continue
             else:
-                print("DEBUG: No search input found - single unfiltered harvest")
-                btn = page.locator(
-                    "button[type='submit'], input[type='submit'], "
-                    "button:has-text('Buscar'), button:has-text('Consultar')"
-                ).first
-                if btn.count():
+                print("DEBUG: No visible search input found - single unfiltered harvest")
+                btn = _first_visible(page, SEARCH_BUTTON_CANDIDATES, timeout=1000)
+                if btn is not None:
                     btn.click()
-                    _human_delay(2.0, 3.5)
-                    page.wait_for_load_state("networkidle", timeout=20000)
+                    _human_delay(2.5, 4.0)
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=15000)
+                    except Exception:
+                        page.wait_for_timeout(2500)
                 _collect()
                 _harvest_rows(MAX_PAGES)
                 _collect()
