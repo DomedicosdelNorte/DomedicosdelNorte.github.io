@@ -149,6 +149,7 @@ def _extract_rows(page):
         try:
             els = page.locator(sel)
             count = els.count()
+            print(f"DEBUG: row selector {sel!r}: {count} candidate(s)")
             if count:
                 for i in range(min(count, 100)):
                     el = els.nth(i)
@@ -383,6 +384,14 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
             resp = page.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
             _human_delay()
 
+            print(f"DEBUG: Post-navigation URL: {page.url}")
+            try:
+                print(f"DEBUG: Post-navigation title: {page.title()}")
+            except Exception:
+                pass
+            print(f"DEBUG: Post-navigation HTTP status: {resp.status if resp else 'none'}")
+            print(f"DEBUG: Post-navigation blocked/captcha: {_looks_blocked(page)}")
+
             if resp and resp.status >= 400:
                 _save_debug(page)
                 return [], f"http_{resp.status}"
@@ -430,15 +439,18 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
                     "select[name*='departamento'], select[id*='departamento'], "
                     "[class*='departamento'] select"
                 ).first
+                print(f"DEBUG: Department filter candidates: {dept_select.count()}")
                 if dept_select.count():
                     for dept in CARIBBEAN_DEPARTMENTS_UI:
                         try:
                             dept_select.select_option(label=dept, timeout=1500)
+                            print(f"DEBUG: Selected department filter: {dept}")
                             _human_delay(0.8, 1.5)
-                        except Exception:
+                        except Exception as dept_err:
+                            print(f"DEBUG: Could not select department {dept}: {dept_err}")
                             continue
-            except Exception:
-                pass
+            except Exception as filt_err:
+                print(f"DEBUG: Department filter step failed: {filt_err}")
 
             # Submit / search
             try:
@@ -447,11 +459,20 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
                     "button:has-text('Buscar'), button:has-text('Consultar')"
                 ).first
                 if search_btn.count():
+                    try:
+                        print(f"DEBUG: Clicking search/submit control: {(search_btn.inner_text(timeout=1000) or 'submit').strip()[:60]}")
+                    except Exception:
+                        print("DEBUG: Clicking search/submit control")
                     search_btn.click()
                     _human_delay(2.0, 3.5)
                     page.wait_for_load_state("networkidle", timeout=20000)
-            except Exception:
-                pass
+                else:
+                    print("DEBUG: No search/submit button found - scraping current page")
+            except Exception as search_err:
+                print(f"DEBUG: Search step failed: {search_err}")
+
+            print(f"DEBUG: Post-search URL: {page.url}")
+            print(f"DEBUG: Post-search blocked/captcha: {_looks_blocked(page)}")
 
             if _looks_blocked(page):
                 if INTERACTIVE_CAPTCHA and not captcha_assisted:
