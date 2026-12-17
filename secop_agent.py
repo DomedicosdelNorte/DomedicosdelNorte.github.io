@@ -735,8 +735,15 @@ def filter_tenders(tenders):
             
             # Filter by Caribbean Region departments (case-insensitive, accent-normalized)
             departamento = normalize_text(tender.get('departamento', ''))
-            if not any(dept in departamento for dept in CARIBBEAN_DEPARTMENTS):
-                continue
+            if departamento:
+                if not any(dept in departamento for dept in CARIBBEAN_DEPARTMENTS):
+                    continue
+            else:
+                # Playwright-sourced rows rely on the SECOP II UI department
+                # filter; only trust them when it was actually applied.
+                if not (tender.get('_source', '').startswith('playwright_portal')
+                        and tender.get('_ui_dept_filtered')):
+                    continue
 
             # Hoja 1 keeps only open/pre-execution processes; awarded contracts
             # already in execution/closed states belong to Inteligencia de Compras
@@ -1006,7 +1013,7 @@ def append_tenders_to_sheet(client, tenders):
                 start_row = 2
                 end_row = start_row + len(rows_to_insert) - 1
                 range_name = f"A{start_row}:K{end_row}"
-                worksheet.update(range_name, rows_to_insert)
+                worksheet.update(values=rows_to_insert, range_name=range_name)
                 print(f"DEBUG: Successfully inserted {len(rows_to_insert)} new tenders at rows 2-{end_row}")
             except Exception as update_error:
                 print(f"DEBUG WARNING: Failed to insert at specific rows: {update_error}")
@@ -1095,7 +1102,7 @@ def append_intelligence_to_sheet(client, tenders):
                 start_row = 2
                 end_row = start_row + len(rows_to_insert) - 1
                 range_name = f"A{start_row}:H{end_row}"
-                worksheet.update(range_name, rows_to_insert)
+                worksheet.update(values=rows_to_insert, range_name=range_name)
                 print(f"DEBUG: Successfully inserted {len(rows_to_insert)} new intelligence records at rows 2-{end_row}")
             except Exception as update_error:
                 print(f"DEBUG WARNING: Failed to insert at specific rows: {update_error}")
@@ -1283,26 +1290,34 @@ def main():
     print("Processing Hoja 1: Active Opportunities (Last 60 Days)")
     print(f"{'=' * 60}")
 
-    # Hoja 1 combines two sources:
-    #  - jbjy-vk9h contracts in open/pre-execution states (Aprobado, En aprobación, enviado Proveedor)
-    #  - p6dx-8zbt procesos de contratación still open for bids/quotes
-    # Layer 1: Playwright direct SECOP II portal scrape (human-paced).
-    # Layer 2: datos.gov.co Open Data API fallback (existing logic below).
+    # Hoja 1 is now 100% SECOP II portal (Playwright) - NO datos.gov.co
+    # fallback. Stage 2 detail visits are deduplicated against existing
+    # sheet IDs and pre-filtered with the same medical relevance rules.
     playwright_tenders, pw_error = [], None
     try:
         from secop_playwright import fetch_tenders_playwright
-        playwright_tenders, pw_error = fetch_tenders_playwright()
+        existing_ids = set()
+        try:
+            sheet_tmp = client.open_by_key(SPREADSHEET_ID)
+            ws_tmp = sheet_tmp.worksheet(WORKSHEET_OPORTUNIDADES)
+            existing_ids = get_existing_tenders(ws_tmp)
+        except Exception as preload_err:
+            print(f"DEBUG WARNING: Could not preload existing Hoja 1 IDs: {preload_err}")
+        playwright_tenders, pw_error = fetch_tenders_playwright(
+            exclude_ids=existing_ids,
+            relevance_fn=check_medical_relevance,
+        )
     except Exception as e:
         pw_error = f"import_or_call:{type(e).__name__}"
         print(f"DEBUG WARNING: Playwright layer unavailable: {pw_error}")
 
     if pw_error:
-        print(f"DEBUG: Playwright layer failed ({pw_error}) - falling back to Open Data API")
+        print(f"DEBUG: SECOP II portal layer failed ({pw_error}) - skipping Hoja 1 update (no API fallback)")
+    elif not playwright_tenders:
+        print("DEBUG: SECOP II portal returned 0 tenders - skipping Hoja 1 update (no API fallback)")
 
-    tenders_opportunities = fetch_tenders(days_offset=DAYS_TO_FILTER) or []
-    procesos_opportunities = fetch_procesos(days_offset=DAYS_TO_FILTER) or []
-    all_opportunities = playwright_tenders + tenders_opportunities + procesos_opportunities
-    print(f"DEBUG: Hoja 1 sources - playwright: {len(playwright_tenders)}, contracts: {len(tenders_opportunities)}, procesos: {len(procesos_opportunities)}")
+    all_opportunities = playwright_tenders
+    print(f"DEBUG: Hoja 1 source - playwright portal only: {len(playwright_tenders)} tenders")
 
     if all_opportunities:
         print("DEBUG: Filtering for Hoja 1 (all modalities, Caribbean region, medical filter, open states)...")
@@ -1316,22 +1331,30 @@ def main():
         print("No tenders/procesos fetched for Hoja 1.")
 
     # === INTELIGENCIA DE COMPRAS: Awarded Contracts (Last 12 Months) ===
-    print(f"\n{'=' * 60}")
-    print("Processing Inteligencia de Compras: Awarded Contracts (Last 12 Months)")
-    print(f"{'=' * 60}")
-
-    tenders_intelligence = fetch_tenders(days_offset=DAYS_INTELLIGENCE)
-
-    if tenders_intelligence:
-        print("DEBUG: Filtering for Inteligencia de Compras (awarded/closed contracts, Caribbean region, medical filter)...")
-        filtered_intelligence = filter_intelligence_tenders(tenders_intelligence)
-
-        if filtered_intelligence:
-            append_intelligence_to_sheet(client, filtered_intelligence)
-        else:
-            print("No awarded contracts found matching intelligence criteria.")
+    # Temporarily disabled by default while the 100% Playwright Hoja 1
+    # pipeline is being tested - set ENABLE_INTELIGENCIA_COMPRAS=true to run.
+    ENABLE_INTELIGENCIA_COMPRAS = os.getenv("ENABLE_INTELIGENCIA_COMPRAS", "false").lower() in ("1", "true", "yes")
+    if not ENABLE_INTELIGENCIA_COMPRAS:
+        print(f"\n{'=' * 60}")
+        print("Inteligencia de Compras: SKIPPED (ENABLE_INTELIGENCIA_COMPRAS=false)")
+        print(f"{'=' * 60}")
     else:
-        print("No tenders fetched for Inteligencia de Compras.")
+        print(f"\n{'=' * 60}")
+        print("Processing Inteligencia de Compras: Awarded Contracts (Last 12 Months)")
+        print(f"{'=' * 60}")
+
+        tenders_intelligence = fetch_tenders(days_offset=DAYS_INTELLIGENCE)
+
+        if tenders_intelligence:
+            print("DEBUG: Filtering for Inteligencia de Compras (awarded/closed contracts, Caribbean region, medical filter)...")
+            filtered_intelligence = filter_intelligence_tenders(tenders_intelligence)
+
+            if filtered_intelligence:
+                append_intelligence_to_sheet(client, filtered_intelligence)
+            else:
+                print("No awarded contracts found matching intelligence criteria.")
+        else:
+            print("No tenders fetched for Inteligencia de Compras.")
 
     print(f"\n{'=' * 60}")
     print("SECOP II Agent execution completed successfully.")

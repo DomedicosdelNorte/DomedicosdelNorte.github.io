@@ -329,7 +329,7 @@ def _wait_captcha_solved(page, context):
     return True
 
 
-def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
+def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS, exclude_ids=None, relevance_fn=None):
     """Public entry point. Runs the sync Playwright scraper in a dedicated
     worker thread so it never collides with a running asyncio event loop in
     the caller (google-auth/gspread/Jupyter can leave one active, which makes
@@ -340,31 +340,118 @@ def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS):
         if loop is not None and loop.is_running():
             import concurrent.futures
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-                return ex.submit(_fetch_tenders_playwright_impl, days_offset).result()
+                return ex.submit(
+                    _fetch_tenders_playwright_impl, days_offset, exclude_ids, relevance_fn
+                ).result()
     except RuntimeError:
         pass
     except Exception as e:
         print(f"DEBUG WARNING: event-loop check failed ({e}); running inline")
-    return _fetch_tenders_playwright_impl(days_offset)
+    return _fetch_tenders_playwright_impl(days_offset, exclude_ids, relevance_fn)
 
 
-def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
-    """Layer-1 scraper. Returns (tenders, error_msg).
+# ---------------------------------------------------------------------------
+# Stage 1: niche keyword searches inside the SECOP II UI (bounded + rotated
+# daily so requests stay light and the portal does not flag the scraper).
+# ---------------------------------------------------------------------------
+NICHE_KEYWORDS = [
+    "insumos medicos", "equipos biomedicos", "medicamentos",
+    "dispositivos medicos", "oxigeno", "reactivos",
+    "desfibrilador", "monitor signos vitales", "material quirurgico",
+    "dotacion hospitalaria",
+]
+KEYWORD_MAX_PAGES = int(os.getenv("SECOP_KEYWORD_MAX_PAGES", "2"))
+MAX_DETAIL_VISITS = int(os.getenv("MAX_PLAYWRIGHT_DETAILS", "15"))
+SECOP_BASE = "https://community.secop.gov.co"
+SEARCH_INPUT_SELECTOR = (
+    "input[type='search'], input[name*='buscar'], input[id*='buscar'], "
+    "input[placeholder*='buscar'], input[placeholder*='palabra'], "
+    "input[placeholder*='Buscar'], form input[type='text']"
+)
 
-    On any failure saves artifacts and returns an error string so the
-    caller can fall back to the Open Data API path.
+
+def _keyword_rotation():
+    """Rotate the keyword list daily so each run starts at a different term."""
+    kws = list(NICHE_KEYWORDS)
+    start = datetime.now(COLOMBIA_TZ).timetuple().tm_yday % len(kws)
+    return kws[start:] + kws[:start]
+
+
+def _parse_detail_fields(page):
+    """Best-effort field extraction from an OpportunityDetail page."""
+    out = {}
+    try:
+        text = page.locator("body").inner_text(timeout=5000)
+    except Exception:
+        return out
+    if len(text) > 12000:
+        text = text[:12000]
+    low = _norm(text)
+
+    # Department (authoritative on detail pages)
+    for d in CARIBBEAN_DEPARTMENTS_UI:
+        if _norm(d) in low:
+            out["departamento"] = d
+            break
+
+    # NIT
+    m = re.search(r"\bnit\b\s*[:\-]?\s*([0-9][0-9.\-]{4,})", low)
+    if m:
+        out["nit_entidad"] = m.group(1).strip()
+
+    # UNSPSC code (8-digit, often shown as V1.xxxxxxxx or bare)
+    m = re.search(r"\b(?:v1\.)?(4[0-9]{7})\b", low)
+    if m:
+        out["codigo_de_categoria_principal"] = m.group(1)
+
+    # Budget / valor estimado
+    m = re.search(r"(?:presupuesto|valor\s+(?:estimado|total|del\s+proceso))[^$]{0,40}\$\s?([\d.,]+)", low)
+    if m:
+        out["valor_del_contrato"] = m.group(1)
+    elif not out.get("valor_del_contrato"):
+        m2 = re.search(r"\$\s?([\d]{1,3}(?:[.,]\d{3})+|[\d]{5,})", text)
+        if m2:
+            out["valor_del_contrato"] = m2.group(1)
+
+    # Entity name: look for label lines
+    for line in text.splitlines():
+        l = _norm(line)
+        if not l or len(l) > 200:
+            continue
+        if l.startswith(("nombre de la entidad", "entidad", "dependencia", "entidad contratante")):
+            val = re.sub(r"^(nombre de la entidad|entidad contratante|entidad|dependencia)\s*[:\-]?\s*", "", l)
+            if len(val) > 3:
+                out["nombre_entidad"] = val.strip()[:200]
+                break
+
+    # Key dates (publication / offer reception / deadline)
+    dates = re.findall(r"(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})", text)
+    if dates:
+        out["_detail_dates"] = dates[:6]
+    return out
+
+
+def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, relevance_fn=None):
+    """100% SECOP II portal scraper - no datos.gov.co fallback.
+
+    Stage 1: niche keyword searches inside the SECOP II UI (Caribbean
+    departments + open states + 60-day window applied natively).
+    Stage 2: bounded detail-page visits (MAX_PLAYWRIGHT_DETAILS) for
+    shortlisted NEW tenders only.
+
+    Returns (tenders, error_msg). On block/zero-rows saves debug artifacts
+    and returns an error string; the caller does NOT fall back to Socrata.
     """
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         return [], "playwright_not_installed"
 
+    exclude_ids = exclude_ids or set()
     tenders = []
-    error = None
     try:
         storage_state = _load_storage_state()
         headless = True
-        # Interactive mode: run headed when there is no saved session yet
         if INTERACTIVE_CAPTCHA and not storage_state:
             headless = False
             print("DEBUG: SECOP_INTERACTIVE_CAPTCHA=true and no session - launching headed browser")
@@ -398,10 +485,6 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
             if _looks_blocked(page):
                 if INTERACTIVE_CAPTCHA and not captcha_assisted:
                     captcha_assisted = True
-                    # Relaunch headed so the user can solve the challenge.
-                    # IMPORTANT: reuse the SAME sync_playwright instance `p` —
-                    # a nested `with sync_playwright()` would be stopped on exit
-                    # and leave the reassigned browser/page dead.
                     try:
                         browser.close()
                     except Exception:
@@ -433,7 +516,8 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
                     _save_debug(page)
                     return [], "blocked_or_captcha"
 
-            # Apply Caribbean department filter if the UI exposes it
+            # --- Native filters: Caribbean departments + open state + window
+            dept_filter_applied = False
             try:
                 dept_select = page.locator(
                     "select[name*='departamento'], select[id*='departamento'], "
@@ -444,6 +528,7 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
                     for dept in CARIBBEAN_DEPARTMENTS_UI:
                         try:
                             dept_select.select_option(label=dept, timeout=1500)
+                            dept_filter_applied = True
                             print(f"DEBUG: Selected department filter: {dept}")
                             _human_delay(0.8, 1.5)
                         except Exception as dept_err:
@@ -452,68 +537,167 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS):
             except Exception as filt_err:
                 print(f"DEBUG: Department filter step failed: {filt_err}")
 
-            # Submit / search
+            # Open-state filter if the UI exposes it
             try:
-                search_btn = page.locator(
+                state_select = page.locator(
+                    "select[name*='estado'], select[id*='estado'], "
+                    "select[name*='situacion'], [class*='estado'] select"
+                ).first
+                if state_select.count():
+                    for label in ("Publicado - Presentación de oferta", "Publicado", "Abierto"):
+                        try:
+                            state_select.select_option(label=label, timeout=1200)
+                            print(f"DEBUG: Selected state filter: {label}")
+                            break
+                        except Exception:
+                            continue
+            except Exception as state_err:
+                print(f"DEBUG: State filter step failed: {state_err}")
+
+            def _harvest_rows(max_pages):
+                """Extract rows from current page + paginate (bounded)."""
+                collected = []
+                for page_num in range(1, max_pages + 1):
+                    rows = _extract_rows(page)
+                    print(f"DEBUG: harvest page {page_num}: {len(rows)} raw rows")
+                    collected.extend(rows)
+                    if page_num >= max_pages:
+                        break
+                    try:
+                        nxt = page.locator(
+                            "a:has-text('Siguiente'), a:has-text('Next'), "
+                            "li.next a, .pagination a:last-child"
+                        ).first
+                        if nxt.count() and "disabled" not in (nxt.get_attribute("class") or ""):
+                            nxt.click()
+                            _human_delay(2.0, 3.5)
+                            page.wait_for_load_state("networkidle", timeout=20000)
+                        else:
+                            break
+                    except Exception:
+                        break
+                return collected
+
+            # --- Stage 1: niche keyword searches (rotated daily)
+            raw_rows = {}
+            search_input = page.locator(SEARCH_INPUT_SELECTOR).first
+            keywords = _keyword_rotation()
+            print(f"DEBUG: Niche keyword rotation: {keywords}")
+
+            def _collect():
+                for row in _extract_rows(page):
+                    key = row.get("url") or row["text"][:120]
+                    raw_rows.setdefault(key, row)
+
+            searches_run = 0
+            if search_input.count():
+                for kw in keywords:
+                    try:
+                        search_input.fill(kw, timeout=3000)
+                        _human_delay(0.5, 1.2)
+                        try:
+                            search_input.press("Enter")
+                        except Exception:
+                            btn = page.locator(
+                                "button[type='submit'], input[type='submit'], "
+                                "button:has-text('Buscar')"
+                            ).first
+                            if btn.count():
+                                btn.click()
+                        _human_delay(2.0, 3.5)
+                        page.wait_for_load_state("domcontentloaded", timeout=20000)
+                        searches_run += 1
+                        print(f"DEBUG: keyword search #{searches_run}: '{kw}' -> {page.url}")
+                        if _looks_blocked(page):
+                            print(f"DEBUG WARNING: blocked during keyword '{kw}'")
+                            break
+                        _collect()
+                        _harvest_rows(KEYWORD_MAX_PAGES)
+                        _collect()
+                        _human_delay(1.5, 3.0)
+                    except Exception as kw_err:
+                        print(f"DEBUG WARNING: keyword '{kw}' search failed: {kw_err}")
+                        continue
+            else:
+                print("DEBUG: No search input found - single unfiltered harvest")
+                btn = page.locator(
                     "button[type='submit'], input[type='submit'], "
                     "button:has-text('Buscar'), button:has-text('Consultar')"
                 ).first
-                if search_btn.count():
-                    try:
-                        print(f"DEBUG: Clicking search/submit control: {(search_btn.inner_text(timeout=1000) or 'submit').strip()[:60]}")
-                    except Exception:
-                        print("DEBUG: Clicking search/submit control")
-                    search_btn.click()
+                if btn.count():
+                    btn.click()
                     _human_delay(2.0, 3.5)
                     page.wait_for_load_state("networkidle", timeout=20000)
-                else:
-                    print("DEBUG: No search/submit button found - scraping current page")
-            except Exception as search_err:
-                print(f"DEBUG: Search step failed: {search_err}")
+                _collect()
+                _harvest_rows(MAX_PAGES)
+                _collect()
 
-            print(f"DEBUG: Post-search URL: {page.url}")
-            print(f"DEBUG: Post-search blocked/captcha: {_looks_blocked(page)}")
+            print(f"DEBUG: Stage 1 collected {len(raw_rows)} unique raw rows from {searches_run} keyword searches")
 
-            if _looks_blocked(page):
-                if INTERACTIVE_CAPTCHA and not captcha_assisted:
-                    if _wait_captcha_solved(page, ctx):
-                        captcha_assisted = True
-                        _human_delay()
-                    else:
-                        return [], "captcha_unsolved"
-                else:
-                    _save_debug(page)
-                    return [], "blocked_after_search"
+            if not raw_rows:
+                _save_debug(page, "debug_secop_empty")
+                return [], "zero_rows_parsed"
 
-            # Paginate with human pacing and page cap
-            for page_num in range(1, MAX_PAGES + 1):
-                rows = _extract_rows(page)
-                if not rows:
-                    if page_num == 1:
-                        _save_debug(page, "debug_secop_empty")
-                        return [], "zero_rows_parsed"
+            # --- Convert + pre-filter (dedup vs sheet IDs + medical/exclusions)
+            candidates = []
+            seen_ids = set()
+            for row in raw_rows.values():
+                t = _row_to_tender(row, len(candidates))
+                t["_ui_dept_filtered"] = dept_filter_applied
+                if not t["_medical_relevant"]:
+                    continue
+                if relevance_fn is not None:
+                    try:
+                        rel = relevance_fn(t)
+                        if isinstance(rel, tuple):
+                            rel = rel[0]
+                        if not rel:
+                            continue
+                    except Exception as rel_err:
+                        print(f"DEBUG WARNING: relevance_fn error: {rel_err}")
+                tid = t.get("id_contrato", "")
+                if tid in exclude_ids or tid in seen_ids:
+                    continue
+                seen_ids.add(tid)
+                candidates.append(t)
+
+            print(f"DEBUG: Stage 2 shortlist: {len(candidates)} new relevant tenders")
+
+            # --- Stage 2: bounded detail-page visits for enrichment
+            detail_budget = MAX_DETAIL_VISITS
+            for t in candidates:
+                if detail_budget <= 0:
                     break
-                for i, row in enumerate(rows):
-                    t = _row_to_tender(row, len(tenders))
-                    if t["_medical_relevant"]:
-                        tenders.append(t)
-                print(f"DEBUG: Playwright page {page_num}: {len(rows)} rows, {len(tenders)} medical tenders so far")
-
-                # Try next page
+                url = ""
+                up = t.get("urlproceso")
+                if isinstance(up, dict):
+                    url = up.get("url") or ""
+                if not url:
+                    continue
+                abs_url = url if url.startswith("http") else SECOP_BASE + url
                 try:
-                    nxt = page.locator(
-                        "a:has-text('Siguiente'), a:has-text('Next'), "
-                        "li.next a, .pagination a:last-child"
-                    ).first
-                    if nxt.count() and "disabled" not in (nxt.get_attribute("class") or ""):
-                        nxt.click()
-                        _human_delay(2.0, 3.5)
-                        page.wait_for_load_state("networkidle", timeout=20000)
-                    else:
+                    page.goto(abs_url, wait_until="domcontentloaded", timeout=45000)
+                    _human_delay(2.0, 5.0)
+                    detail_budget -= 1
+                    if _looks_blocked(page):
+                        print("DEBUG WARNING: blocked on detail page - stopping detail visits")
                         break
-                except Exception:
-                    break
+                    fields = _parse_detail_fields(page)
+                    for k in ("departamento", "nit_entidad", "nombre_entidad",
+                              "codigo_de_categoria_principal", "valor_del_contrato"):
+                        if fields.get(k) and (not t.get(k) or t.get(k) in ("", "N/A")):
+                            t[k] = fields[k]
+                    dates = fields.get("_detail_dates") or []
+                    if dates and not t.get("fecha_de_recepcion_de"):
+                        t["fecha_de_recepcion_de"] = dates[-1]
+                        t["fecha_limite"] = dates[-1]
+                    t["_source"] = "playwright_portal_detail"
+                    print(f"DEBUG: detail visit {MAX_DETAIL_VISITS - detail_budget}/{MAX_DETAIL_VISITS}: {t.get('id_contrato')}")
+                except Exception as det_err:
+                    print(f"DEBUG WARNING: detail visit failed for {t.get('id_contrato')}: {det_err}")
+                    continue
 
+            tenders = candidates
             _save_storage_state(ctx)
             browser.close()
 
