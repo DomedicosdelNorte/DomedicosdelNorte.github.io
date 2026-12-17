@@ -1331,22 +1331,30 @@ def main():
         print("No tenders/procesos fetched for Hoja 1.")
 
     # === INTELIGENCIA DE COMPRAS: Awarded Contracts (Last 12 Months) ===
-    print(f"\n{'=' * 60}")
-    print("Processing Inteligencia de Compras: Awarded Contracts (Last 12 Months)")
-    print(f"{'=' * 60}")
-
-    tenders_intelligence = fetch_tenders(days_offset=DAYS_INTELLIGENCE)
-
-    if tenders_intelligence:
-        print("DEBUG: Filtering for Inteligencia de Compras (awarded/closed contracts, Caribbean region, medical filter)...")
-        filtered_intelligence = filter_intelligence_tenders(tenders_intelligence)
-
-        if filtered_intelligence:
-            append_intelligence_to_sheet(client, filtered_intelligence)
-        else:
-            print("No awarded contracts found matching intelligence criteria.")
+    # Temporarily disabled by default while the 100% Playwright Hoja 1
+    # pipeline is being tested - set ENABLE_INTELIGENCIA_COMPRAS=true to run.
+    ENABLE_INTELIGENCIA_COMPRAS = os.getenv("ENABLE_INTELIGENCIA_COMPRAS", "false").lower() in ("1", "true", "yes")
+    if not ENABLE_INTELIGENCIA_COMPRAS:
+        print(f"\n{'=' * 60}")
+        print("Inteligencia de Compras: SKIPPED (ENABLE_INTELIGENCIA_COMPRAS=false)")
+        print(f"{'=' * 60}")
     else:
-        print("No tenders fetched for Inteligencia de Compras.")
+        print(f"\n{'=' * 60}")
+        print("Processing Inteligencia de Compras: Awarded Contracts (Last 12 Months)")
+        print(f"{'=' * 60}")
+
+        tenders_intelligence = fetch_tenders(days_offset=DAYS_INTELLIGENCE)
+
+        if tenders_intelligence:
+            print("DEBUG: Filtering for Inteligencia de Compras (awarded/closed contracts, Caribbean region, medical filter)...")
+            filtered_intelligence = filter_intelligence_tenders(tenders_intelligence)
+
+            if filtered_intelligence:
+                append_intelligence_to_sheet(client, filtered_intelligence)
+            else:
+                print("No awarded contracts found matching intelligence criteria.")
+        else:
+            print("No tenders fetched for Inteligencia de Compras.")
 
     print(f"\n{'=' * 60}")
     print("SECOP II Agent execution completed successfully.")
