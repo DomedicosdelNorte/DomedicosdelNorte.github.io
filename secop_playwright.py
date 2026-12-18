@@ -141,8 +141,7 @@ def _extract_rows(page):
     selectors = [
         f"{GRID_SELECTOR} tbody tr",
         "table.VortalGrid tr",
-        "table tbody tr",
-        ".table tbody tr",
+        "table[class*='Grid'] tbody tr",
         "[class*='result'] [class*='item']",
         "[class*='card']",
         "a[href*='ContractNoticeManagement/Detail'], a[href*='NoticeDetail']",
@@ -669,22 +668,55 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                         search_input.fill(kw, timeout=3000)
                         _human_delay(0.5, 1.2)
                         btn = _first_visible(page, SEARCH_BUTTON_CANDIDATES, timeout=800)
-                        if btn is not None:
-                            try:
-                                btn.click()
-                            except Exception:
+                        # SECOP II search is AJAX (AdvancedSearchAjax2 / QuickSearchAjax)
+                        # - wait explicitly for the response instead of relying
+                        # on networkidle + fixed delays.
+                        ajax_seen = False
+                        try:
+                            with page.expect_response(
+                                lambda r: ("AdvancedSearchAjax" in r.url or "QuickSearchAjax" in r.url)
+                                          and r.request.method in ("GET", "POST"),
+                                timeout=20000,
+                            ) as resp_info:
+                                if btn is not None:
+                                    try:
+                                        btn.click()
+                                    except Exception:
+                                        search_input.press("Enter")
+                                else:
+                                    search_input.press("Enter")
+                            ajax_resp = resp_info.value
+                            ajax_seen = True
+                            print(f"DEBUG: search AJAX response #{searches_run + 1}: HTTP {ajax_resp.status} {ajax_resp.url[:140]}")
+                        except Exception as ajax_err:
+                            print(f"DEBUG WARNING: no search AJAX response captured: {ajax_err}")
+                            if btn is not None:
+                                try:
+                                    btn.click()
+                                except Exception:
+                                    search_input.press("Enter")
+                            else:
                                 search_input.press("Enter")
-                        else:
-                            search_input.press("Enter")
-                        # SECOP II searches via AJAX (getAction) - no navigation,
-                        # so wait on a fixed human-paced delay + network quiet.
-                        _human_delay(2.5, 4.0)
+                        _human_delay(1.5, 3.0)
                         try:
                             page.wait_for_load_state("networkidle", timeout=12000)
                         except Exception:
                             page.wait_for_timeout(2000)
                         searches_run += 1
-                        print(f"DEBUG: keyword search #{searches_run}: '{kw}' region='{dept}' -> {page.url}")
+                        print(f"DEBUG: keyword search #{searches_run}: '{kw}' region='{dept}' ajax={ajax_seen} -> {page.url}")
+                        # Log actual grid content so we can tell real results
+                        # apart from the 'No existen resultados' empty state.
+                        try:
+                            grows = page.locator(f"{GRID_SELECTOR} tbody tr")
+                            gn = grows.count()
+                            print(f"DEBUG: grid rows after search #{searches_run}: {gn}")
+                            for gi in range(min(gn, 4)):
+                                gtxt = (grows.nth(gi).inner_text(timeout=1000) or "").replace("\n", " | ")[:180]
+                                print(f"DEBUG:   grid[{gi}]: {gtxt}")
+                        except Exception as grid_err:
+                            print(f"DEBUG WARNING: grid log failed: {grid_err}")
+                        if searches_run == 1:
+                            _save_debug(page, "debug_after_search_1")
                         if _looks_blocked(page):
                             print(f"DEBUG WARNING: blocked during keyword '{kw}'")
                             break
