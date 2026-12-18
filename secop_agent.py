@@ -1304,6 +1304,7 @@ def main():
         except Exception as preload_err:
             print(f"DEBUG WARNING: Could not preload existing Hoja 1 IDs: {preload_err}")
         playwright_tenders, pw_error = fetch_tenders_playwright(
+            days_offset=DAYS_TO_FILTER,
             exclude_ids=existing_ids,
             relevance_fn=check_medical_relevance,
         )
