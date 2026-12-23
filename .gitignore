@@ -8,3 +8,5 @@ index-backup.html
 zip\ 
 secop_session.json
 artifacts/
+.venv/
+images/Gemini_*.jpg

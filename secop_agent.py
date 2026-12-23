@@ -57,6 +57,58 @@ PRIORITY_ENTITIES = {
     '892115007': ['alcaldia de riohacha']
 }
 
+# ESE hospitals / health institutions - High Priority group (verified via
+# SECOP open data jbjy-vk9h, medical-contract volume last 12 months;
+# >=56 contracts/yr or flagship referral hospitals). NIT keys are the BASE
+# nit (verification digit stored separately below); _nit_equivalent()
+# accepts both the base-only and base+DV forms SECOP uses in nit_entidad.
+PRIORITY_ENTITIES.update({
+    '891780008': ['hospital departamental san rafael', 'san rafael santa marta'],
+    '891780185': ['hospital universitario julio mendez barreneche', 'julio mendez barreneche', 'hospital universitario del magdalena'],
+    '800130625': ['hospital san cristobal de cienaga', 'san cristobal de cienaga'],
+    '819001483': ['hospital fray luis de leon', 'fray luis de leon'],
+    '800154347': ['hospital la candelaria'],
+    '901362090': ['unidad prestadora de salud atlantic', 'ups atlantic', 'ups del atlantic'],
+    '901541021': ['hospital naval de cartagena', 'armada nacional hospital', 'hospital naval'],
+    '900208532': ['centro de salud sampues', 'sampues'],
+    '819004070': ['alejandro prospero reverand', 'prospero reverand'],
+    '806010305': ['hospital local cartagena de indias', 'cartagena de indias e.s.e'],
+    '802016407': ['regional de aseguramiento en salud', 'regional de aseguramiento'],
+    '900196366': ['hospital san antonio de padua', 'san antonio de padua', 'simiti'],
+    '806006537': ['hospital local de calamar', 'calamar'],
+    '802010401': ['hospital de manati', 'manati atlantic'],
+    '900042103': ['hospital universitario del caribe'],
+})
+
+# Secondary Monitoring group - lower historical medical-procurement volume
+# or no volume data yet. Still recognized healthcare entities.
+SECONDARY_ENTITIES = {
+    '900149064': ['policia metropolitana de cartagena', 'sanidad bolivar'],
+    '819003632': ['hospital local zona bananera', 'zona bananera'],
+    '819002534': ['hospital nuestra senora del carmen', 'guamal'],
+    '900800975': ['unidad prestadora de salud cordoba', 'ups cordoba'],
+    '900206237': ['centro de salud de coloso', 'coloso'],
+    '806001061': ['clinica maternidad rafael calvo', 'maternidad rafael calvo', 'rafael calvo'],
+    '812000300': ['hospital sagrado corazon de jesus', 'sagrado corazon'],
+    '892115010': ['hospital san rafael nivel ii', 'san rafael la guajira'],
+    '800193912': ['hospital san rafael de chinu', 'san rafael de chinu', 'chinu'],
+    '806013609': ['hospital local santa catalina de alejandria', 'santa catalina de alejandria'],
+    '812001792': ['camu de purisima', 'camu purisima', 'purisima cordoba']
+}
+
+# DIAN mod-11 verification digits for the entity base NITs above. Validated
+# against SECOP-stored values (901362090->4, 901541021->4, 800193912->1) and
+# the official NIT 900042103-5 of ESE Hospital Universitario del Caribe.
+ENTITY_NIT_VERIFICATION_DIGITS = {
+    '891780008': '7', '891780185': '2', '800130625': '2', '819001483': '1',
+    '800154347': '3', '901362090': '4', '901541021': '4', '900208532': '6',
+    '819004070': '5', '806010305': '8', '802016407': '3', '900196366': '6',
+    '806006537': '4', '802010401': '2', '900042103': '5',
+    '900149064': '7', '819003632': '1', '819002534': '1', '900800975': '3',
+    '900206237': '9', '806001061': '8', '812000300': '0', '892115010': '5',
+    '800193912': '1', '806013609': '5', '812001792': '5'
+}
+
 # UNSPSC Codes - Families 42 & 43 (Medical Equipment & Supplies)
 UNSPSC_EXACT_CODES = [
     # Textiles & Medical Apparel
@@ -76,14 +128,33 @@ UNSPSC_EXACT_CODES = [
     # Dental Equipment & Supplies
     '42151500', '42151600', '42151700', '42151800', '42151900', '42152000', '42152100', '42152200', '42152300', '42152400', '42152500', '42152600', '42152700', '42152800',
     # Emergency, Dialysis, Diagnostic, Rehab, Sterilization & Surgical
-    '42170000', '42180000', '42191900', '42200000', '42210000', '42220000', '42230000', '42240000', '42250000', '42260000', '42270000', '42280000', '42290000', '42300000', '42310000', '42320000'
+    '42170000', '42180000', '42191900', '42200000', '42210000', '42220000', '42230000', '42240000', '42250000', '42260000', '42270000', '42280000', '42290000', '42300000', '42310000', '42320000',
+    # Medical gases (segment 12) - verified in SECOP II Caribbean contracts:
+    # 12141904 = Oxygen O (oxigeno/aire medicinal, 137 contracts region-wide).
+    # ON HOLD: 12141900 = class-level catch-all for the 1214 family - high
+    # noise risk (industrial gases share the class); revisit only if 12141904
+    # shows false negatives.
+    '12141904'
 ]
 
 # UNSPSC Family Prefixes (to match any code starting with these)
 UNSPSC_FAMILY_PREFIXES = [
-    '4213', '4214', '4215', '4217', '4218', '4219',
+    '4213', '4214', '4215', '4216', '4217', '4218', '4219',
     '4220', '4221', '4222', '4223', '4224', '4225', '4226', '4227', '4228', '4229', '4230', '4231', '4232'
 ]
+
+# Candidate UNSPSC family prefixes - DISABLED by default. When enabled via
+# SECOP_ENABLE_LAB_PREFIX=1 they only qualify a tender when it also shows
+# medical keyword context OR a recognized healthcare entity (see
+# check_medical_relevance). 4112 = Laboratory supplies and fixtures
+# (segment 41): verified heavy use in Caribbean health contracts
+# (41121500 pipettes/liquid handling - 128 contracts, 41122400 laboratory
+# implements - 45, 41121800 lab glassware/plasticware - 31) but the family
+# also covers general lab goods, hence controlled testing first.
+ENABLE_LAB_PREFIX = os.environ.get('SECOP_ENABLE_LAB_PREFIX', '').strip().lower() in ('1', 'true', 'yes', 'on')
+UNSPSC_CANDIDATE_PREFIXES = {
+    '4112': 'Laboratory supplies and fixtures (segment 41) - controlled test'
+}
 
 # Medical Supply & Furniture Keywords (case-insensitive, accent-normalized)
 MEDICAL_KEYWORDS = [
@@ -288,6 +359,54 @@ def normalize_nit(nit):
         return ''
     # Remove all non-digit characters
     return ''.join(c for c in str(nit) if c.isdigit())
+
+def _split_nit_dv(nit):
+    """Split a normalized NIT into (base, verification_digit).
+
+    SECOP stores nit_entidad inconsistently: some entities appear as the
+    9-digit base only, others as base+DV concatenated (10 digits). A
+    10-digit value is split as base(9)+DV; a 9-digit value falls back to
+    the ENTITY_NIT_VERIFICATION_DIGITS table when the base is known.
+    Returns (digits, None) when no DV can be determined - callers must NOT
+    treat a missing DV as a mismatch.
+    """
+    digits = normalize_nit(nit)
+    if not digits:
+        return '', None
+    if len(digits) == 10:
+        return digits[:9], digits[9]
+    return digits, ENTITY_NIT_VERIFICATION_DIGITS.get(digits)
+
+def _nit_equivalent(a, b):
+    """True when two NIT strings refer to the same entity.
+
+    Accepts exact matches plus base vs base+DV equivalents, but only when
+    the verification digits agree or at least one side's DV is unknown -
+    the last digit is never stripped blindly.
+    """
+    da, db = normalize_nit(a), normalize_nit(b)
+    if not da or not db:
+        return False
+    if da == db:
+        return True
+    base_a, dv_a = _split_nit_dv(da)
+    base_b, dv_b = _split_nit_dv(db)
+    return base_a == base_b and (dv_a is None or dv_b is None or dv_a == dv_b)
+
+def _is_healthcare_entity(tender):
+    """True when the tender's contracting entity is a recognized health
+    institution: NIT/name match against priority or secondary entities,
+    or an E.S.E. marker in the entity name."""
+    if not isinstance(tender, dict):
+        return False
+    nit = tender.get('nit_entidad', '')
+    nombre = normalize_text(tender.get('nombre_entidad', ''))
+    for entities in (PRIORITY_ENTITIES, SECONDARY_ENTITIES):
+        for key, names in entities.items():
+            if (_split_nit_dv(nit)[0] and _nit_equivalent(nit, key)) or \
+                    any(n in nombre for n in names):
+                return True
+    return _has_ese_entity(str(tender.get('nombre_entidad', '')))
 
 def load_gcp_credentials():
     """
@@ -633,6 +752,12 @@ def check_medical_relevance(tender):
         unspsc_code in UNSPSC_EXACT_CODES or
         any(unspsc_code.startswith(prefix) for prefix in UNSPSC_FAMILY_PREFIXES))
 
+    # Candidate prefixes (e.g. 4112 laboratory supplies) are disabled by
+    # default; when enabled they require medical keyword context OR a
+    # recognized healthcare entity to qualify.
+    matches_candidate_unspsc = ENABLE_LAB_PREFIX and bool(unspsc_code) and \
+        any(unspsc_code.startswith(p) for p in UNSPSC_CANDIDATE_PREFIXES)
+
     matches_medical_keywords = any(k in objeto_normalized for k in MEDICAL_KEYWORDS)
 
     matches_generic = bool(_GENERIC_FURNITURE_RE.search(objeto_normalized)) or (
@@ -641,12 +766,19 @@ def check_medical_relevance(tender):
     has_medical_context = bool(_MEDICAL_CONTEXT_RE.search(objeto_normalized)) or \
         _has_ese_entity(objeto_raw)
 
+    candidate_ok = matches_candidate_unspsc and (
+        matches_medical_keywords or has_medical_context or
+        _is_healthcare_entity(tender))
+
     # Generic furniture/supplies without any medical/clinical context are rejected
-    if matches_generic and not (has_medical_context or matches_medical_keywords or matches_medical_unspsc):
+    if matches_generic and not (has_medical_context or matches_medical_keywords or
+                                matches_medical_unspsc or candidate_ok):
         return False, 'generic furniture/supplies without medical context'
 
-    if matches_medical_unspsc or matches_medical_keywords or (matches_generic and has_medical_context):
-        return True, 'medical match'
+    if matches_medical_unspsc or matches_medical_keywords or candidate_ok or \
+            (matches_generic and has_medical_context):
+        return True, 'candidate UNSPSC match' if candidate_ok and not (
+            matches_medical_unspsc or matches_medical_keywords) else 'medical match'
 
     return False, 'no medical match'
 
@@ -761,10 +893,12 @@ def filter_tenders(tenders):
             nombre_entidad = normalize_text(tender.get('nombre_entidad', ''))
             
             matches_priority_entity = False
-            if nit_entidad in PRIORITY_ENTITIES:
-                matches_priority_entity = True
-                print(f"DEBUG: Matched priority entity by NIT: {nit_entidad}")
-            else:
+            for nit in PRIORITY_ENTITIES:
+                if _nit_equivalent(nit_entidad, nit):
+                    matches_priority_entity = True
+                    print(f"DEBUG: Matched priority entity by NIT: {nit_entidad}")
+                    break
+            if not matches_priority_entity:
                 for nit, names in PRIORITY_ENTITIES.items():
                     if any(name in nombre_entidad for name in names):
                         matches_priority_entity = True
@@ -1265,8 +1399,10 @@ def main():
     print(f"DEBUG: Inteligencia de Compras filter window: Last {DAYS_INTELLIGENCE} days (12 months)")
     _depts_display = sorted({d.replace('á','a').title() for d in CARIBBEAN_DEPARTMENTS})
     print(f"DEBUG: Target Departments: {', '.join(_depts_display)}")
-    print(f"DEBUG: Priority Entities: {len(PRIORITY_ENTITIES)} NITs configured")
-    print(f"DEBUG: UNSPSC Codes: {len(UNSPSC_EXACT_CODES)} exact codes, {len(UNSPSC_FAMILY_PREFIXES)} family prefixes")
+    print(f"DEBUG: Priority Entities: {len(PRIORITY_ENTITIES)} high-priority + {len(SECONDARY_ENTITIES)} secondary NITs configured")
+    print(f"DEBUG: UNSPSC Codes: {len(UNSPSC_EXACT_CODES)} exact codes, {len(UNSPSC_FAMILY_PREFIXES)} family prefixes"
+          + (f", candidate prefixes: {','.join(UNSPSC_CANDIDATE_PREFIXES)} (SECOP_ENABLE_LAB_PREFIX={ENABLE_LAB_PREFIX})"
+             if UNSPSC_CANDIDATE_PREFIXES else ""))
     print("DEBUG: All Procurement Modalities: Licitación Pública, Subasta Inversa, Mínima Cuantía, Contratación Directa, Régimen Especial")
 
     print("DEBUG: Checking environment variables...")

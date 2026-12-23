@@ -17,6 +17,7 @@ import os
 import re
 import time
 import random
+import hashlib
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
@@ -36,12 +37,17 @@ CARIBBEAN_DEPARTMENTS_UI = [
 # SECOP UI exposes UNSPSC family filters)
 UNSPSC_FAMILIES = ["4217", "4218", "4219", "4214", "4229", "4231"]
 
-# Secondary medical keywords checked against extracted text
+# Secondary medical keywords checked against extracted text.
+# Phase-3: added procurement terms verified against live SECOP II rows
+# ("SUMINISTRO MEDICAMENTOS", "INSUMOS HOSPITALARIOS", "MATERIAL
+# MEDICO-QUIRURGICO", "REACTIVOS", "DOTACION HOSPITALARIA").
 MEDICAL_KEYWORDS = [
     "desfibrilador", "dea", "monitor signos vitales", "electrocardiografo",
     "succionador", "mobiliario clinico", "camilla", "insumos medicos",
     "silla de ruedas", "cama hospitalaria", "tensiometro", "oximetro",
     "pulsoximetro", "glucometro", "fonendoscopio", "ambulancia",
+    "medicamento", "medicamentos", "farmaceut", "quirurgic",
+    "reactivo", "insumo hospitalario", "hospitalario", "dotacion",
 ]
 
 # Reused negative filters (service contracts, not supplies)
@@ -90,19 +96,26 @@ def _save_debug(page, prefix="debug_secop"):
         print(f"DEBUG WARNING: Could not save debug artifacts: {e}")
 
 
-def _looks_blocked(page):
-    """Detect WAF/CAPTCHA blocks, including image-selection challenges.
-    Checked once per navigation step; on True the scraper aborts immediately
-    (no retries) so the caller can fall back to the Socrata API."""
+def _block_reason(page):
+    """Classify why the page is blocked.
+
+    Returns 'captcha' for interactive challenges (image-selection /
+    reCAPTCHA / 'no soy un robot'), 'waf' for HTTP/WAF access errors
+    (403, access denied, Cloudflare, unusual traffic), or None when the
+    page is usable. CAPTCHA and HTTP/WAF blocks are reported as SEPARATE
+    statuses so callers can tell a solvable challenge from a hard block.
+
+    IMPORTANT: only VISIBLE captcha elements count - SECOP II pages carry
+    an invisible reCAPTCHA badge iframe on every page, which previously
+    made the check return True forever after the challenge was solved.
+    """
     try:
         url = page.url.lower()
-        if "captcha" in url or "challenge" in url or "cloudflare" in url:
-            return True
-        # Image-selection / reCAPTCHA widgets or iframes.
-        # IMPORTANT: only VISIBLE elements count - SECOP II pages carry an
-        # invisible reCAPTCHA badge iframe on every page, which previously
-        # made _looks_blocked() return True forever after the challenge was
-        # already solved.
+        if "captcha" in url:
+            return "captcha"
+        if "cloudflare" in url or "challenge" in url:
+            return "waf"
+        captcha_hit = False
         try:
             frames = page.locator(
                 "iframe[src*='captcha'], iframe[src*='recaptcha'], "
@@ -115,23 +128,34 @@ def _looks_blocked(page):
                         visible_frames += 1
                 except Exception:
                     continue
-            if visible_frames:
-                return True
-            if page.locator(
+            captcha_hit = visible_frames > 0
+            if not captcha_hit and page.locator(
                 "[class*='captcha']:visible, [id*='captcha']:visible, "
                 ".g-recaptcha:visible, img[src*='captcha']:visible"
             ).count() > 0:
-                return True
+                captcha_hit = True
         except Exception:
             pass
         body = _norm(page.locator("body").inner_text(timeout=3000)[:3000])
-        return any(k in body for k in (
-            "verify you are human", "captcha", "access denied", "403",
-            "no soy un robot", "seleccione las imagenes", "seleccione las imágenes",
-            "comprobar que usted es", "unusual traffic",
-        ))
+        if captcha_hit or any(k in body for k in (
+            "verify you are human", "no soy un robot",
+            "seleccione las imagenes", "seleccione las imágenes",
+            "comprobar que usted es", "no somos robots",
+        )) or "captcha" in body:
+            return "captcha"
+        if any(k in body for k in (
+            "access denied", "403", "unusual traffic", "error 502",
+            "service unavailable", "request blocked",
+        )):
+            return "waf"
+        return None
     except Exception:
-        return False
+        return None
+
+
+def _looks_blocked(page):
+    """Backward-compatible boolean wrapper around _block_reason()."""
+    return _block_reason(page) is not None
 
 
 def _extract_rows(page):
@@ -164,12 +188,39 @@ def _extract_rows(page):
                     if not text or len(text) <= 30 or "no existen resultados" in text:
                         continue
                     href = ""
+                    notice_uid = ""
                     try:
-                        link = el.locator("a[href]").first
-                        href = link.get_attribute("href", timeout=1000) or ""
+                        # VortalGrid rows expose the detail page through a
+                        # "Detalle" anchor whose onclick embeds
+                        # noticeUID='CO1.NTC.xxxxx'; plain a[href] is only
+                        # javascript:void(0). Extract the UID and build the
+                        # real OpportunityDetail URL.
+                        links = el.locator("a[href]")
+                        for j in range(min(links.count(), 8)):
+                            a = links.nth(j)
+                            try:
+                                oc = a.get_attribute("onclick", timeout=800) or ""
+                            except Exception:
+                                oc = ""
+                            m_uid = re.search(r"noticeUID='\s*\+\s*'([^']+)'", oc)
+                            if m_uid:
+                                notice_uid = m_uid.group(1)
+                                href = ("/Public/Tendering/OpportunityDetail/Index"
+                                        f"?noticeUID={notice_uid}&isFromPublicArea=True")
+                                break
+                            try:
+                                h = a.get_attribute("href", timeout=800) or ""
+                            except Exception:
+                                h = ""
+                            if h and not h.startswith("javascript:"):
+                                href = h
+                                break
                     except Exception:
                         pass
-                    rows.append({"text": text, "url": href})
+                    row = {"text": text, "url": href}
+                    if notice_uid:
+                        row["notice_uid"] = notice_uid
+                    rows.append(row)
                 if rows:
                     return rows
         except Exception:
@@ -180,13 +231,18 @@ def _extract_rows(page):
 def _row_to_tender(row, index):
     text = row["text"]
     url = row.get("url") or ""
-    # Extract process id (SECOP IDs look like CO1.NNNNNNNN or similar digits)
-    pid = ""
-    m = re.search(r"\b([A-Z]{2}\d?\.\d{6,}|\d{10,})\b", text)
-    if m:
-        pid = m.group(1)
+    # Process id: prefer the noticeUID extracted from the detail link
+    # (CO1.NTC.NNNNNNN - the canonical SECOP II identifier); fall back to
+    # patterns inside the row text.
+    pid = row.get("notice_uid") or ""
     if not pid:
-        pid = f"SECOP-PW-{index}"
+        m = re.search(r"\b(CO\d\.NTC\.\d+|[A-Z]{2}\d?\.\d{6,}|\d{10,})\b", text)
+        if m:
+            pid = m.group(1)
+    if not pid:
+        # Stable fallback id derived from row content so re-encountered
+        # tenders dedup correctly across runs (index-based ids were unstable).
+        pid = "SECOP-PW-" + hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
 
     # Department detection: row text first, then the region filter hint
     dept = ""
@@ -361,6 +417,48 @@ def _first_visible(page, selector, timeout=1500):
     return None
 
 
+def _field_value(loc):
+    """Read back an input/select value for post-fill verification."""
+    if loc is None:
+        return None
+    try:
+        return loc.input_value(timeout=1000)
+    except Exception:
+        try:
+            return loc.evaluate("el => el.value")
+        except Exception:
+            return None
+
+
+def _grid_signature(page):
+    """Signature of the results grid used to detect real updates."""
+    try:
+        return page.locator(GRID_SELECTOR).first.inner_text(timeout=2500)[:4000]
+    except Exception:
+        return ""
+
+
+def _wait_grid_update(page, baseline, timeout=15000, early_exit_polls=6):
+    """Poll until the results grid content actually changes.
+
+    Returns True when a different signature is observed, False on timeout
+    or when the signature stays stable for early_exit_polls consecutive
+    polls (early exit only makes sense once the AJAX round-trip is known
+    to have completed; pass None to always wait the full timeout).
+    """
+    deadline = time.time() + timeout
+    stable_polls = 0
+    while time.time() < deadline:
+        sig = _grid_signature(page)
+        if sig and sig != baseline:
+            return True
+        stable_polls += 1
+        if early_exit_polls is not None and stable_polls >= early_exit_polls:
+            return False
+        time.sleep(1.0)
+    return False
+
+
 def fetch_tenders_playwright(days_offset=LOOKBACK_DAYS, exclude_ids=None, relevance_fn=None):
     """Public entry point. Runs the sync Playwright scraper in a dedicated
     worker thread so it never collides with a running asyncio event loop in
@@ -399,7 +497,14 @@ SECOP_BASE = "https://community.secop.gov.co"
 # the advanced-search panel (trAdvancedSearchParams, display:block) is the
 # visible one; the quick-search panel is display:none. Candidates are tried
 # in order and the first VISIBLE one is used.
+#
+# Phase-2 live verification: #txtDescription maps to the `description=`
+# param of AdvancedSearchAjax2 and is the real free-text keyword field
+# (single-word queries return real rows). #txtProcedureDataAdvancedSearch
+# (procedureData=) does NOT behave as free text - it returned 0 rows even
+# for common terms like 'hospital'. Kept only as a fallback.
 SEARCH_INPUT_CANDIDATES = [
+    "#txtDescription",
     "#txtProcedureDataAdvancedSearch",
     "#txtAllWords2Search",
     "input[type='search']",
@@ -498,10 +603,11 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
     tenders = []
     try:
         storage_state = _load_storage_state()
-        headless = True
-        if INTERACTIVE_CAPTCHA and not storage_state:
-            headless = False
-            print("DEBUG: SECOP_INTERACTIVE_CAPTCHA=true and no session - launching headed browser")
+        # Interactive mode ALWAYS runs headed so the user can watch and
+        # solve CAPTCHAs manually in the same window/session.
+        headless = not INTERACTIVE_CAPTCHA
+        if INTERACTIVE_CAPTCHA:
+            print("DEBUG: SECOP_INTERACTIVE_CAPTCHA=true - launching VISIBLE (headed) browser")
         captcha_assisted = False
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=headless)
@@ -515,7 +621,13 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
             ctx = browser.new_context(**ctx_kwargs)
             page = ctx.new_page()
             print(f"DEBUG: Playwright navigating to {SECOP_URL}")
-            resp = page.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
+            try:
+                resp = page.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
+            except Exception as nav_err:
+                nav_kind = "navigation_timeout" if "Timeout" in type(nav_err).__name__ else "navigation_error"
+                print(f"DEBUG ERROR: {nav_kind}: {type(nav_err).__name__}: {nav_err}")
+                _save_debug(page)
+                return [], nav_kind
             _human_delay()
 
             print(f"DEBUG: Post-navigation URL: {page.url}")
@@ -529,44 +641,50 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
             if resp and resp.status >= 400:
                 _save_debug(page)
                 return [], f"http_{resp.status}"
-            if _looks_blocked(page):
-                if INTERACTIVE_CAPTCHA and not captcha_assisted:
+            block_reason = _block_reason(page)
+            print(f"DEBUG: Post-navigation block classification: {block_reason or 'none'}")
+            if block_reason:
+                if block_reason == "captcha" and INTERACTIVE_CAPTCHA and not captcha_assisted:
+                    # Same page, same context, same session - the browser is
+                    # already headed in interactive mode, so the user solves
+                    # the challenge in place and scraping continues here.
                     captcha_assisted = True
-                    try:
-                        browser.close()
-                    except Exception:
-                        pass
-                    ctx_kwargs2 = dict(
-                        user_agent=USER_AGENT,
-                        viewport={"width": 1366, "height": 900},
-                        locale="es-CO",
-                    )
-                    if storage_state:
-                        ctx_kwargs2["storage_state"] = storage_state
-                    browser2 = p.chromium.launch(headless=False)
-                    ctx2 = browser2.new_context(**ctx_kwargs2)
-                    page2 = ctx2.new_page()
-                    try:
-                        page2.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
-                    except Exception as nav_err:
-                        print(f"DEBUG WARNING: CAPTCHA relaunch navigation failed: {nav_err}")
-                    if _wait_captcha_solved(page2, ctx2):
-                        browser, ctx, page = browser2, ctx2, page2
+                    print("DEBUG: CAPTCHA detected - waiting for manual solve on the same page...")
+                    if _wait_captcha_solved(page, ctx):
                         _human_delay()
                     else:
-                        try:
-                            browser2.close()
-                        except Exception:
-                            pass
                         return [], "captcha_unsolved"
                 else:
                     _save_debug(page)
-                    return [], "blocked_or_captcha"
+                    # Separate statuses: captcha challenges are solvable
+                    # manually; WAF/HTTP blocks are hard access errors.
+                    return [], f"blocked_{block_reason}"
 
             # --- Native filters verified against live SECOP II DOM ---
             dept_filter_applied = False
 
+            # The AJAX URL sends displayAdvancedParams from the LIVE DOM
+            # state of #trAdvancedSearchParams - if the advanced panel is
+            # hidden the server ignores region/status/date filters. Make
+            # sure it is the visible one before touching any field.
+            try:
+                adv_panel = page.locator("#trAdvancedSearchParams").first
+                if adv_panel.count() and not adv_panel.is_visible(timeout=1000):
+                    toggle = _first_visible(
+                        page,
+                        ["#lnkAdvancedSearch", "a:has-text('Búsqueda avanzada')",
+                         "a:has-text('Busqueda avanzada')"],
+                        timeout=1000,
+                    )
+                    if toggle is not None:
+                        toggle.click()
+                        _human_delay(0.5, 1.0)
+                        print("DEBUG: Expanded advanced search panel")
+            except Exception as panel_err:
+                print(f"DEBUG: advanced panel check failed: {panel_err}")
+
             # Open-state filter: #selRequestStatus -> "Publicado" (value 50)
+            state_select = None
             try:
                 state_select = page.locator("#selRequestStatus").first
                 if state_select.count():
@@ -579,21 +697,38 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                             print("DEBUG: Selected state filter: Publicado (value=50)")
                         except Exception as e2:
                             print(f"DEBUG: Could not set state filter: {e2}")
+                    state_val = _field_value(state_select)
+                    print(f"DEBUG: State filter verify: selRequestStatus={state_val!r}")
             except Exception as state_err:
                 print(f"DEBUG: State filter step failed: {state_err}")
 
-            # Publish-date window: #dtmbPublishDateFrom_txt (dd/mm/yyyy h:mm AM)
+            # Publish-date window (Colombia local time): the portal defaults
+            # to a +/-90 day range, so BOTH ends must be pinned or tenders
+            # outside the lookback window leak in. Format matches the live
+            # field: dd/mm/yyyy h:mm AM/PM.
+            now_col = datetime.now(COLOMBIA_TZ)
+            date_from_dt = now_col - timedelta(days=days_offset)
+            date_from_str = date_from_dt.strftime("%d/%m/%Y 12:00 AM")
+            date_to_str = now_col.strftime("%d/%m/%Y 11:59 PM")
+            date_from = page.locator("#dtmbPublishDateFrom_txt").first
+            date_to = page.locator("#dtmbPublishDateTo_txt").first
             try:
-                date_from = page.locator("#dtmbPublishDateFrom_txt").first
                 if date_from.count() and date_from.is_visible(timeout=1000):
-                    cutoff = (datetime.now(COLOMBIA_TZ) - timedelta(days=days_offset))
-                    date_str = cutoff.strftime("%d/%m/%Y 12:00 AM")
-                    date_from.fill(date_str, timeout=2000)
+                    date_from.fill(date_from_str, timeout=2000)
                     try:
                         date_from.press("Tab")
                     except Exception:
                         pass
-                    print(f"DEBUG: Publish date from set to {date_str}")
+                if date_to.count() and date_to.is_visible(timeout=1000):
+                    date_to.fill(date_to_str, timeout=2000)
+                    try:
+                        date_to.press("Tab")
+                    except Exception:
+                        pass
+                print(f"DEBUG: Publish window set: {date_from_str} .. {date_to_str} "
+                      f"(days_offset={days_offset}, tz=America/Bogota)")
+                print(f"DEBUG: Publish window verify: from={_field_value(date_from)!r} "
+                      f"to={_field_value(date_to)!r}")
             except Exception as date_err:
                 print(f"DEBUG: Publish date filter step failed: {date_err}")
 
@@ -611,33 +746,85 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                 except Exception:
                     pass
 
-            def _harvest_rows(max_pages):
-                """Extract rows from current page + paginate (bounded)."""
-                collected = []
+            def _add_row(row, region_hint=""):
+                """Dedup row into raw_rows; returns True when newly added.
+
+                Key = detail URL when present, else the FULL row text - the
+                previous [:120] truncation collided when rows shared a long
+                common prefix, collapsing distinct tenders into one.
+                """
+                key = row.get("url") or row["text"]
+                if region_hint:
+                    row.setdefault("_region_hint", region_hint)
+                is_new = key not in raw_rows
+                raw_rows.setdefault(key, row)
+                return is_new
+
+            PAGINATOR_CANDIDATES = [
+                "a.VortalGradualBindPaginatorButton",
+                "a[id*='goToPage_MoreItems']",
+                "a[id*='Paginator_goToPage']",
+                "a:has-text('Ver más')",
+                "a:has-text('Siguiente')",
+            ]
+
+            def _harvest_rows(max_pages, region_hint=""):
+                """Extract rows page-by-page via the 'Ver más' paginator.
+
+                Verified against the live portal: each click fires
+                ResultListGoToPage (postAction AJAX) and the grid either
+                APPENDS a batch or REPLACES its content - dedup in raw_rows
+                makes both behaviors safe. Stops when the paginator is gone
+                or two consecutive rounds add zero new rows. Returns
+                (new_count, partial) where partial=True means the page
+                limit was hit while the paginator was still available -
+                more results may exist beyond what was harvested.
+                """
+                new_count = 0
+                stagnant = 0
+                hit_limit = False
                 for page_num in range(1, max_pages + 1):
                     rows = _extract_rows(page)
-                    print(f"DEBUG: harvest page {page_num}: {len(rows)} raw rows")
-                    collected.extend(rows)
+                    page_new = 0
+                    for row in rows:
+                        if _add_row(row, region_hint):
+                            page_new += 1
+                            new_count += 1
+                    print(f"DEBUG: harvest page {page_num}: {len(rows)} raw rows, {page_new} new")
                     if page_num >= max_pages:
+                        hit_limit = True
                         break
+                    nxt = _first_visible(page, PAGINATOR_CANDIDATES, timeout=1000)
+                    if nxt is None:
+                        break
+                    baseline = _grid_signature(page)
                     try:
-                        nxt = page.locator(
-                            "a:has-text('Siguiente'), a:has-text('Next'), "
-                            "li.next a, .pagination a:last-child, "
-                            f"{GRID_SELECTOR} ~ * a"
-                        ).first
-                        if nxt.count() and "disabled" not in (nxt.get_attribute("class") or ""):
+                        with page.expect_response(
+                            lambda r: ("GoToPage" in r.url or "ResultList" in r.url)
+                                      and r.request.method in ("GET", "POST"),
+                            timeout=15000,
+                        ) as pg_info:
                             nxt.click()
-                            _human_delay(2.0, 3.5)
-                            try:
-                                page.wait_for_load_state("networkidle", timeout=15000)
-                            except Exception:
-                                page.wait_for_timeout(2500)
-                        else:
+                        print(f"DEBUG: paginator response: HTTP {pg_info.value.status} {pg_info.value.url[:120]}")
+                    except Exception as pg_err:
+                        print(f"DEBUG WARNING: paginator click/response issue: {pg_err}")
+                        try:
+                            nxt.click()
+                        except Exception:
                             break
-                    except Exception:
-                        break
-                return collected
+                    _wait_grid_update(page, baseline, timeout=12000, early_exit_polls=8)
+                    if page_new == 0:
+                        stagnant += 1
+                        if stagnant >= 2:
+                            break
+                    else:
+                        stagnant = 0
+                # Partial only when the page cap stopped us AND the portal
+                # still offers another page - otherwise the harvest covered
+                # every available result.
+                partial = hit_limit and _first_visible(
+                    page, PAGINATOR_CANDIDATES, timeout=800) is not None
+                return new_count, partial
 
             # --- Stage 1: niche keyword searches (rotated daily) ---
             raw_rows = {}
@@ -646,64 +833,147 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
             keywords = _keyword_rotation()
             print(f"DEBUG: Niche keyword rotation: {keywords}")
 
-            def _collect(region_hint=""):
-                for row in _extract_rows(page):
-                    key = row.get("url") or row["text"][:120]
-                    if region_hint:
-                        row.setdefault("_region_hint", region_hint)
-                    raw_rows.setdefault(key, row)
+            # Phase-2 single-shot test mode: SECOP_TEST_KEYWORD (+ optional
+            # SECOP_TEST_DEPT) limits Stage 1 to ONE keyword/department so
+            # extracted rows can be compared against the visible portal.
+            test_kw = os.getenv("SECOP_TEST_KEYWORD", "").strip()
+            test_dept = os.getenv("SECOP_TEST_DEPT", "").strip()
+            if test_kw:
+                keywords = [test_kw]
+                print(f"DEBUG: TEST MODE - single keyword {test_kw!r}, dept={test_dept or 'rotating'}")
 
             searches_run = 0
+            searches_log = []
+            # Clear sibling text fields once so a stale value can never
+            # AND-filter every search (description/procedureData/reference
+            # params are combined server-side).
+            for stale_sel in ("#txtProcedureDataAdvancedSearch", "#txtReference", "#txtDescription"):
+                try:
+                    stale_loc = page.locator(stale_sel).first
+                    if stale_loc.count() and stale_loc.is_visible(timeout=500):
+                        stale_loc.fill("", timeout=1000)
+                except Exception:
+                    pass
             if search_input is not None:
-                for i, kw in enumerate(keywords):
+                searches_run = 0
+
+                def _execute_search(term, dept):
+                    """Run ONE portal search for `term` scoped to `dept`.
+
+                    Returns a stats dict; status 'blocked_*' means the caller
+                    must stop all searching. Every filter is applied and
+                    read back BEFORE submit; the grid is awaited for a real
+                    update before harvesting.
+                    """
+                    nonlocal searches_run, dept_filter_applied
+                    stats = {"term": term, "dept": dept, "status": "pending"}
                     try:
-                        # Pair each keyword with a rotating Caribbean region
-                        dept = CARIBBEAN_DEPARTMENTS_UI[i % len(CARIBBEAN_DEPARTMENTS_UI)]
+                        # Apply filters and READ THEM BACK before submitting -
+                        # a silent fill failure would otherwise produce an
+                        # unfiltered search that looks like real results.
+                        region_val = kw_val = None
                         if region_input.count():
                             try:
                                 region_input.fill(dept, timeout=1500)
+                                region_val = _field_value(region_input)
                                 dept_filter_applied = True
                             except Exception as reg_err:
                                 print(f"DEBUG: region fill failed for {dept}: {reg_err}")
-                        search_input.fill(kw, timeout=3000)
+                                stats["status"] = "region_fill_failed"
+                        search_input.fill(term, timeout=3000)
+                        kw_val = _field_value(search_input)
+                        if not kw_val or _norm(kw_val) != _norm(term):
+                            print(f"DEBUG WARNING: keyword verify mismatch: expected {term!r} got {kw_val!r}")
                         _human_delay(0.5, 1.2)
                         btn = _first_visible(page, SEARCH_BUTTON_CANDIDATES, timeout=800)
-                        # SECOP II search is AJAX (AdvancedSearchAjax2 / QuickSearchAjax)
-                        # - wait explicitly for the response instead of relying
-                        # on networkidle + fixed delays.
+
+                        # SECOP II search is AJAX (AdvancedSearchAjax2 /
+                        # QuickSearchAjax) - the onclick handler reads every
+                        # filter live via $.getURIVal, so the values verified
+                        # above are what the server receives.
+                        baseline_sig = _grid_signature(page)
                         ajax_seen = False
+                        ajax_status = None
+                        submitted = False
+
+                        def _submit_once():
+                            """Submit the search EXACTLY once - a second
+                            click/Enter after a slow AJAX response would
+                            double-submit the same query."""
+                            nonlocal submitted
+                            if submitted:
+                                return
+                            submitted = True
+                            if btn is not None:
+                                try:
+                                    btn.click()
+                                    return
+                                except Exception as click_err:
+                                    print(f"DEBUG WARNING: search button click failed: {click_err}")
+                            try:
+                                search_input.press("Enter")
+                            except Exception as enter_err:
+                                print(f"DEBUG WARNING: search submit failed: {enter_err}")
+
                         try:
                             with page.expect_response(
                                 lambda r: ("AdvancedSearchAjax" in r.url or "QuickSearchAjax" in r.url)
                                           and r.request.method in ("GET", "POST"),
                                 timeout=20000,
                             ) as resp_info:
-                                if btn is not None:
-                                    try:
-                                        btn.click()
-                                    except Exception:
-                                        search_input.press("Enter")
-                                else:
-                                    search_input.press("Enter")
+                                _submit_once()
                             ajax_resp = resp_info.value
                             ajax_seen = True
-                            print(f"DEBUG: search AJAX response #{searches_run + 1}: HTTP {ajax_resp.status} {ajax_resp.url[:140]}")
+                            ajax_status = ajax_resp.status
+                            print(f"DEBUG: search AJAX response #{searches_run + 1}: HTTP {ajax_status} {ajax_resp.url[:140]}")
                         except Exception as ajax_err:
+                            # Do NOT resubmit - the request may still be in
+                            # flight. The grid-update wait below covers it.
                             print(f"DEBUG WARNING: no search AJAX response captured: {ajax_err}")
-                            if btn is not None:
-                                try:
-                                    btn.click()
-                                except Exception:
-                                    search_input.press("Enter")
-                            else:
-                                search_input.press("Enter")
                         _human_delay(1.5, 3.0)
-                        try:
-                            page.wait_for_load_state("networkidle", timeout=12000)
-                        except Exception:
-                            page.wait_for_timeout(2000)
+
+                        # Wait for the grid to actually refresh before
+                        # harvesting, so we never read stale results. Early
+                        # exit only when the AJAX response was seen; without
+                        # it the request may still be in flight.
+                        grid_updated = _wait_grid_update(
+                            page, baseline_sig,
+                            early_exit_polls=6 if ajax_seen else None,
+                        )
                         searches_run += 1
-                        print(f"DEBUG: keyword search #{searches_run}: '{kw}' region='{dept}' ajax={ajax_seen} -> {page.url}")
+
+                        # Re-verify persistent filters survived the search.
+                        state_now = _field_value(state_select) if state_select is not None and state_select.count() else None
+                        pub_from_now = (_field_value(date_from) or "")[:10]
+                        pub_to_now = (_field_value(date_to) or "")[:10]
+                        filters_ok = (
+                            (state_now in (None, "50", "Publicado"))
+                            and (not pub_from_now or pub_from_now == date_from_str[:10])
+                            and (not pub_to_now or pub_to_now == date_to_str[:10])
+                        )
+
+                        rows_before = len(raw_rows)
+                        _, harvest_partial = _harvest_rows(KEYWORD_MAX_PAGES, region_hint=dept)
+                        n_total = len(raw_rows) - rows_before
+                        stats.update({
+                            "status": "ok" if ajax_seen else "no_ajax_response",
+                            "ajax_status": ajax_status,
+                            "grid_updated": grid_updated,
+                            "filters_ok": filters_ok,
+                            "region_field": region_val,
+                            "keyword_field": kw_val,
+                            "rows_new": n_total,
+                            "pagination": "partial_page_limit" if harvest_partial else "complete",
+                        })
+                        print(
+                            f"SEARCH RESULT: keyword={term!r} dept={dept!r} "
+                            f"dates={date_from_str}..{date_to_str} "
+                            f"region={region_val!r} kw_field={kw_val!r} "
+                            f"state={state_now!r} pub_from={pub_from_now!r} "
+                            f"ajax={ajax_seen} http={ajax_status} "
+                            f"grid_updated={grid_updated} filters_ok={filters_ok} "
+                            f"rows_new={n_total} pagination={stats['pagination'].upper()}"
+                        )
                         # Log actual grid content so we can tell real results
                         # apart from the 'No existen resultados' empty state.
                         try:
@@ -717,16 +987,70 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                             print(f"DEBUG WARNING: grid log failed: {grid_err}")
                         if searches_run == 1:
                             _save_debug(page, "debug_after_search_1")
-                        if _looks_blocked(page):
-                            print(f"DEBUG WARNING: blocked during keyword '{kw}'")
-                            break
-                        _collect(region_hint=dept)
-                        _harvest_rows(KEYWORD_MAX_PAGES)
-                        _collect(region_hint=dept)
+                        kw_block = _block_reason(page)
+                        if kw_block:
+                            print(f"DEBUG WARNING: {kw_block} block during search '{term}' - stopping searches")
+                            stats["status"] = f"blocked_{kw_block}"
                         _human_delay(1.5, 3.0)
                     except Exception as kw_err:
+                        stats["status"] = f"error:{type(kw_err).__name__}"
+                        print(f"DEBUG WARNING: search '{term}' failed: {kw_err}")
+                    return stats
+
+                stop_searching = False
+                for i, kw in enumerate(keywords):
+                    if stop_searching:
+                        break
+                    # Every configured keyword is attempted; the Caribbean
+                    # department cycles per keyword so the rotation never
+                    # silently drops a term.
+                    dept = test_dept or CARIBBEAN_DEPARTMENTS_UI[i % len(CARIBBEAN_DEPARTMENTS_UI)]
+                    entry = {"keyword": kw, "dept": dept, "status": "pending", "terms": []}
+                    searches_log.append(entry)
+                    try:
+                        # Phrase first - precise when it hits. The portal's
+                        # description field ANDs all terms, so multi-word
+                        # phrases usually return 0; when that happens fall
+                        # back to single words so opportunities are not
+                        # silently missed.
+                        stats = _execute_search(kw, dept)
+                        entry["terms"].append(stats)
+                        words = [w for w in re.split(r"\s+", kw) if len(w) >= 3]
+                        if (stats.get("rows_new", 0) == 0 and len(words) > 1
+                                and not str(stats.get("status", "")).startswith("blocked")):
+                            print(f"DEBUG: phrase {kw!r} returned 0 new rows - retrying word-by-word")
+                            for w in words:
+                                wstats = _execute_search(w, dept)
+                                entry["terms"].append(wstats)
+                                if str(wstats.get("status", "")).startswith("blocked"):
+                                    break
+                        term_stats = entry["terms"]
+                        entry["rows_new"] = sum(s.get("rows_new", 0) for s in term_stats)
+                        if any(str(s.get("status", "")).startswith("blocked") for s in term_stats):
+                            entry["status"] = next(
+                                s["status"] for s in term_stats
+                                if str(s.get("status", "")).startswith("blocked"))
+                            stop_searching = True
+                        elif any(s.get("status") == "ok" for s in term_stats):
+                            entry["status"] = "ok"
+                        else:
+                            entry["status"] = term_stats[-1].get("status", "error") if term_stats else "error"
+                    except Exception as kw_err:
+                        entry["status"] = f"error:{type(kw_err).__name__}"
                         print(f"DEBUG WARNING: keyword '{kw}' search failed: {kw_err}")
                         continue
+                    _human_delay(1.5, 3.0)
+
+                for s in searches_log:
+                    if s["status"] == "pending":
+                        s["status"] = "skipped_after_block" if stop_searching else "skipped"
+                ok_searches = [s for s in searches_log if s["status"] == "ok"]
+                failed = [s for s in searches_log if s["status"] != "ok"]
+                total_terms = sum(len(s.get("terms", [])) for s in searches_log)
+                print(f"DEBUG: searches summary: {len(ok_searches)}/{len(searches_log)} keywords ok "
+                      f"({total_terms} portal searches executed)")
+                for s in failed:
+                    print(f"DEBUG:   keyword not-ok: {s['keyword']!r} -> {s['status']}")
             else:
                 print("DEBUG: No visible search input found - single unfiltered harvest")
                 btn = _first_visible(page, SEARCH_BUTTON_CANDIDATES, timeout=1000)
@@ -737,11 +1061,28 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                         page.wait_for_load_state("networkidle", timeout=15000)
                     except Exception:
                         page.wait_for_timeout(2500)
-                _collect()
-                _harvest_rows(MAX_PAGES)
-                _collect()
+                _, unfiltered_partial = _harvest_rows(MAX_PAGES)
+                if unfiltered_partial:
+                    print("DEBUG: unfiltered harvest PARTIAL - page limit reached with results remaining")
 
             print(f"DEBUG: Stage 1 collected {len(raw_rows)} unique raw rows from {searches_run} keyword searches")
+
+            # Dump raw Stage-1 rows separately from the Stage-2 shortlist so
+            # retrieved-vs-accepted records can be compared offline.
+            try:
+                os.makedirs(ARTIFACTS_DIR, exist_ok=True)
+                import json as _json
+                dump = [{
+                    "text": r.get("text", "")[:600],
+                    "url": r.get("url", ""),
+                    "notice_uid": r.get("notice_uid", ""),
+                    "dept_hint": r.get("_region_hint", ""),
+                } for r in raw_rows.values()]
+                with open(os.path.join(ARTIFACTS_DIR, "secop_stage1_raw.json"), "w", encoding="utf-8") as fh:
+                    _json.dump(dump, fh, ensure_ascii=False, indent=1)
+                print(f"DEBUG: dumped {len(dump)} raw rows to artifacts/secop_stage1_raw.json")
+            except Exception as dump_err:
+                print(f"DEBUG WARNING: raw rows dump failed: {dump_err}")
 
             if not raw_rows:
                 _save_debug(page, "debug_secop_empty")
@@ -788,8 +1129,9 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                     page.goto(abs_url, wait_until="domcontentloaded", timeout=45000)
                     _human_delay(2.0, 5.0)
                     detail_budget -= 1
-                    if _looks_blocked(page):
-                        print("DEBUG WARNING: blocked on detail page - stopping detail visits")
+                    det_block = _block_reason(page)
+                    if det_block:
+                        print(f"DEBUG WARNING: {det_block} block on detail page - stopping detail visits")
                         break
                     fields = _parse_detail_fields(page)
                     for k in ("departamento", "nit_entidad", "nombre_entidad",
@@ -803,7 +1145,8 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                     t["_source"] = "playwright_portal_detail"
                     print(f"DEBUG: detail visit {MAX_DETAIL_VISITS - detail_budget}/{MAX_DETAIL_VISITS}: {t.get('id_contrato')}")
                 except Exception as det_err:
-                    print(f"DEBUG WARNING: detail visit failed for {t.get('id_contrato')}: {det_err}")
+                    det_kind = "navigation_timeout" if "Timeout" in type(det_err).__name__ else "detail_error"
+                    print(f"DEBUG WARNING: detail visit {det_kind} for {t.get('id_contrato')}: {det_err}")
                     continue
 
             tenders = candidates
