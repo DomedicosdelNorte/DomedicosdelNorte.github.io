@@ -57,6 +57,19 @@ EXCLUDED_TERMS = [
     "alimentos", "eventos", "publicidad", "software", "licencia",
 ]
 
+# Biomedical/equipment MAINTENANCE-ONLY services (preventivo/correctivo)
+# are excluded from Stage 2 - Domédicos sells goods, not service contracts.
+# Mixed tenders are preserved: if the text also carries goods markers
+# (suministro, adquisicion, compra, dotacion...) it still qualifies.
+_MAINTENANCE_RE = re.compile(r"\bmantenimiento\b")
+_MAINTENANCE_CTX_RE = re.compile(
+    r"\b(preventivo|correctivo)\b|\bservicios?\s+de\s+mantenimiento\b|\bmantenimiento\s+(de|del|de los)\s+equipos"
+)
+_GOODS_MARKERS_RE = re.compile(
+    r"\b(suministro|suministrar|adquisicion|adquirir|compra|comprar|"
+    r"dotacion|dotar|venta de|suministro e instalacion)\b"
+)
+
 SESSION_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secop_session.json")
 INTERACTIVE_CAPTCHA = os.getenv("SECOP_INTERACTIVE_CAPTCHA", "false").lower() in ("1", "true", "yes")
 CAPTCHA_TIMEOUT = int(os.getenv("SECOP_CAPTCHA_TIMEOUT", "180"))
@@ -270,9 +283,21 @@ def _row_to_tender(row, index):
         budget = mval.group(0)
 
     objeto = text[:500]
-    relevant = any(k in _norm(text) for k in MEDICAL_KEYWORDS) and not any(
-        t in _norm(text) for t in EXCLUDED_TERMS
+    norm_text = _norm(text)
+    relevant = any(k in norm_text for k in MEDICAL_KEYWORDS) and not any(
+        t in norm_text for t in EXCLUDED_TERMS
     )
+    # Maintenance-only service contracts (e.g. "prestación de servicios de
+    # mantenimiento preventivo y correctivo de equipos biomédicos") are not
+    # sellable goods - exclude them unless goods markers are also present.
+    service_only = bool(
+        relevant
+        and _MAINTENANCE_RE.search(norm_text)
+        and _MAINTENANCE_CTX_RE.search(norm_text)
+        and not _GOODS_MARKERS_RE.search(norm_text)
+    )
+    if service_only:
+        relevant = False
 
     return {
         "id_contrato": pid,
@@ -305,6 +330,7 @@ def _row_to_tender(row, index):
         "documento_proveedor": "",
         "_source": "playwright_portal",
         "_medical_relevant": relevant,
+        "_service_only": service_only,
     }
 
 
@@ -490,7 +516,7 @@ NICHE_KEYWORDS = [
     "desfibrilador", "monitor signos vitales", "material quirurgico",
     "dotacion hospitalaria",
 ]
-KEYWORD_MAX_PAGES = int(os.getenv("SECOP_KEYWORD_MAX_PAGES", "2"))
+KEYWORD_MAX_PAGES = int(os.getenv("SECOP_KEYWORD_MAX_PAGES", "6"))
 MAX_DETAIL_VISITS = int(os.getenv("MAX_PLAYWRIGHT_DETAILS", "15"))
 SECOP_BASE = "https://community.secop.gov.co"
 # Verified against live SECOP II DOM (artifacts/debug_secop_empty.html):
@@ -1126,12 +1152,16 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                     continue
                 abs_url = url if url.startswith("http") else SECOP_BASE + url
                 try:
+                    # Conservative pacing between detail visits - SECOP II
+                    # rate-limits aggressively (WAF blocks observed after
+                    # ~5 rapid visits). No retries on block: we stop.
+                    _human_delay(2.5, 5.0)
                     page.goto(abs_url, wait_until="domcontentloaded", timeout=45000)
-                    _human_delay(2.0, 5.0)
+                    _human_delay(3.0, 6.0)
                     detail_budget -= 1
                     det_block = _block_reason(page)
                     if det_block:
-                        print(f"DEBUG WARNING: {det_block} block on detail page - stopping detail visits")
+                        print(f"DEBUG WARNING: {det_block} block on detail page - stopping detail visits (no retry)")
                         break
                     fields = _parse_detail_fields(page)
                     for k in ("departamento", "nit_entidad", "nombre_entidad",
