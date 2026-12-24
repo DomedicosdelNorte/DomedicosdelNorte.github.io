@@ -342,6 +342,13 @@ GCP_SA_KEY = os.getenv("GCP_SA_KEY")
 SPREADSHEET_ID = os.getenv("SPREADSHEET_ID")
 GCP_CREDENTIALS_FILE = "gcp_credentials.json"
 
+# DRY-RUN mode (SECOP_DRY_RUN=true): runs the full SECOP II scan and
+# filtering pipeline but performs ZERO Google Sheets writes - no cleanup,
+# row deletion, worksheet creation, inserts, updates or appends. Sheet
+# reads (dedup lookups) still run so the report shows accurate "would
+# append" counts.
+DRY_RUN = os.getenv("SECOP_DRY_RUN", "false").lower() in ("1", "true", "yes")
+
 # Google API Scopes
 SCOPES = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']
 
@@ -1087,6 +1094,28 @@ def append_tenders_to_sheet(client, tenders):
             "Estado Interno", "Asignado A", "Departamento"
         ]
 
+        worksheet = None
+        if DRY_RUN:
+            # Read-only lookup: never create the worksheet in dry-run.
+            try:
+                worksheet = sheet.worksheet(WORKSHEET_OPORTUNIDADES)
+            except Exception:
+                worksheet = None
+            if worksheet is None:
+                print(f"DRY RUN: '{WORKSHEET_OPORTUNIDADES}' does not exist - would create it "
+                      f"and append all {len(tenders)} tenders (no writes performed)")
+                return True
+            tenders_sorted = sorted(tenders, key=_sort_key_date, reverse=True)
+            existing_tender_ids = get_existing_tenders(worksheet)
+            new_count = sum(
+                1 for t in tenders_sorted
+                if isinstance(t, dict) and t.get('id_contrato')
+                and t.get('id_contrato') not in existing_tender_ids
+            )
+            print(f"DRY RUN: would append {new_count} new tenders to '{WORKSHEET_OPORTUNIDADES}' "
+                  f"({len(tenders_sorted)} filtered, {len(existing_tender_ids)} existing IDs) - NO WRITES")
+            return True
+
         worksheet = ensure_worksheet_exists(sheet, WORKSHEET_OPORTUNIDADES, oportunidades_headers)
         if not worksheet:
             print("Failed to ensure worksheet exists")
@@ -1177,6 +1206,32 @@ def append_intelligence_to_sheet(client, tenders):
             "Fecha de Adjudicación", "Valor Adjudicado (COP)", "Proveedor Adjudicado", "NIT Proveedor"
         ]
 
+        if DRY_RUN:
+            # Read-only lookup: never create the worksheet in dry-run.
+            try:
+                worksheet = sheet.worksheet(WORKSHEET_INTELIGENCIA)
+            except Exception:
+                worksheet = None
+            if worksheet is None:
+                print(f"DRY RUN: '{WORKSHEET_INTELIGENCIA}' does not exist - would create it "
+                      f"and append all {len(tenders)} records (no writes performed)")
+                return True
+            all_records = worksheet.get_all_values()
+            existing_keys = set()
+            for row in all_records[1:]:
+                if len(row) >= 6:
+                    existing_keys.add(f"{row[0]}|{row[4]}|{row[3][:50]}")
+            new_count = sum(
+                1 for t in tenders
+                if isinstance(t, dict)
+                and f"{t.get('nombre_entidad') or 'N/A'}|{t.get('formatted_date') or 'N/A'}|"
+                    f"{(t.get('objeto_del_contrato') or 'N/A')[:50]}" not in existing_keys
+            )
+            print(f"DRY RUN: would append {new_count} new intelligence records to "
+                  f"'{WORKSHEET_INTELIGENCIA}' ({len(tenders)} filtered, "
+                  f"{len(existing_keys)} existing records) - NO WRITES")
+            return True
+
         worksheet = ensure_worksheet_exists(sheet, WORKSHEET_INTELIGENCIA, inteligencia_headers)
         if not worksheet:
             print("Failed to ensure intelligence worksheet exists")
@@ -1253,6 +1308,9 @@ def append_intelligence_to_sheet(client, tenders):
 
 def clean_invalid_rows(client):
     """Clean invalid rows from Hoja 1 (keep only valid contracts from last 60 days)."""
+    if DRY_RUN:
+        print("DRY RUN: skipping Hoja 1 cleanup - no rows will be deleted")
+        return True
     try:
         print("DEBUG: Opening spreadsheet for cleanup...")
         sheet = client.open_by_key(SPREADSHEET_ID)
@@ -1404,22 +1462,24 @@ def main():
           + (f", candidate prefixes: {','.join(UNSPSC_CANDIDATE_PREFIXES)} (SECOP_ENABLE_LAB_PREFIX={ENABLE_LAB_PREFIX})"
              if UNSPSC_CANDIDATE_PREFIXES else ""))
     print("DEBUG: All Procurement Modalities: Licitación Pública, Subasta Inversa, Mínima Cuantía, Contratación Directa, Régimen Especial")
+    if DRY_RUN:
+        print("DRY RUN MODE ENABLED (SECOP_DRY_RUN=true): all Google Sheets writes disabled")
 
     print("DEBUG: Checking environment variables...")
-    if not SPREADSHEET_ID:
+    if not SPREADSHEET_ID and not DRY_RUN:
         print("ERROR: SPREADSHEET_ID environment variable not set. Please configure in GitHub Secrets.")
         return
-    print("DEBUG: SPREADSHEET_ID is set")
+    print(f"DEBUG: SPREADSHEET_ID is {'set' if SPREADSHEET_ID else 'not set (dry-run: sheet dedup disabled)'}")
 
     print("DEBUG: GCP credentials will be loaded from environment variable or gcp_credentials.json file")
 
     client = get_google_sheets_client()
     if not client:
-        print("Failed to authenticate with Google Sheets. Exiting.")
-        return
-
-    print("DEBUG: Cleaning invalid/outdated rows from Hoja 1...")
-    clean_invalid_rows(client)
+        if DRY_RUN:
+            print("DRY RUN: Google Sheets auth unavailable - continuing scan without sheet dedup (no writes anyway)")
+        else:
+            print("Failed to authenticate with Google Sheets. Exiting.")
+            return
 
     # === HOJA 1: Active Opportunities (Last 60 Days) ===
     print(f"\n{'=' * 60}")
@@ -1433,12 +1493,13 @@ def main():
     try:
         from secop_playwright import fetch_tenders_playwright
         existing_ids = set()
-        try:
-            sheet_tmp = client.open_by_key(SPREADSHEET_ID)
-            ws_tmp = sheet_tmp.worksheet(WORKSHEET_OPORTUNIDADES)
-            existing_ids = get_existing_tenders(ws_tmp)
-        except Exception as preload_err:
-            print(f"DEBUG WARNING: Could not preload existing Hoja 1 IDs: {preload_err}")
+        if client and SPREADSHEET_ID:
+            try:
+                sheet_tmp = client.open_by_key(SPREADSHEET_ID)
+                ws_tmp = sheet_tmp.worksheet(WORKSHEET_OPORTUNIDADES)
+                existing_ids = get_existing_tenders(ws_tmp)
+            except Exception as preload_err:
+                print(f"DEBUG WARNING: Could not preload existing Hoja 1 IDs: {preload_err}")
         playwright_tenders, pw_error = fetch_tenders_playwright(
             days_offset=DAYS_TO_FILTER,
             exclude_ids=existing_ids,
@@ -1450,8 +1511,17 @@ def main():
 
     if pw_error:
         print(f"DEBUG: SECOP II portal layer failed ({pw_error}) - skipping Hoja 1 update (no API fallback)")
+        if client:
+            print("DEBUG WARNING: Google Sheets left UNTOUCHED - scrape failed before any sheet operation")
     elif not playwright_tenders:
         print("DEBUG: SECOP II portal returned 0 tenders - skipping Hoja 1 update (no API fallback)")
+        if client:
+            print("DEBUG WARNING: Google Sheets left UNTOUCHED - scrape returned 0 tenders")
+    elif client:
+        # Sheet cleanup runs ONLY after a successful scrape with results -
+        # a failed or empty run must leave Google Sheets untouched.
+        print("DEBUG: Cleaning invalid/outdated rows from Hoja 1...")
+        clean_invalid_rows(client)
 
     all_opportunities = playwright_tenders
     print(f"DEBUG: Hoja 1 source - playwright portal only: {len(playwright_tenders)} tenders")
@@ -1461,7 +1531,10 @@ def main():
         filtered_opportunities = filter_tenders(all_opportunities)
 
         if filtered_opportunities:
-            append_tenders_to_sheet(client, filtered_opportunities)
+            if client:
+                append_tenders_to_sheet(client, filtered_opportunities)
+            else:
+                print(f"DRY RUN: Sheets client unavailable - {len(filtered_opportunities)} filtered tenders NOT reported to sheet")
         else:
             print("No tenders found matching Hoja 1 criteria.")
     else:
@@ -1487,15 +1560,21 @@ def main():
             filtered_intelligence = filter_intelligence_tenders(tenders_intelligence)
 
             if filtered_intelligence:
-                append_intelligence_to_sheet(client, filtered_intelligence)
+                if client:
+                    append_intelligence_to_sheet(client, filtered_intelligence)
+                else:
+                    print(f"DRY RUN: Sheets client unavailable - {len(filtered_intelligence)} intelligence records NOT reported to sheet")
             else:
                 print("No awarded contracts found matching intelligence criteria.")
         else:
             print("No tenders fetched for Inteligencia de Compras.")
 
     print(f"\n{'=' * 60}")
-    print("SECOP II Agent execution completed successfully.")
-    print("Both tabs updated: Hoja 1 (Active Opportunities) and Inteligencia de Compras (Buying Patterns)")
+    if DRY_RUN:
+        print("DRY RUN completed - scan finished, NO Google Sheets changes were made.")
+    else:
+        print("SECOP II Agent execution completed successfully.")
+        print("Both tabs updated: Hoja 1 (Active Opportunities) and Inteligencia de Compras (Buying Patterns)")
     print(f"{'=' * 60}")
 
 if __name__ == "__main__":

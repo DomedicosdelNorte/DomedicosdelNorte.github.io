@@ -629,6 +629,8 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
     tenders = []
     try:
         storage_state = _load_storage_state()
+        session_desc = "loaded" if storage_state else "MISSING"
+        print(f"DEBUG: session file {session_desc} ({SESSION_PATH})")
         # Interactive mode ALWAYS runs headed so the user can watch and
         # solve CAPTCHAs manually in the same window/session.
         headless = not INTERACTIVE_CAPTCHA
@@ -647,13 +649,31 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
             ctx = browser.new_context(**ctx_kwargs)
             page = ctx.new_page()
             print(f"DEBUG: Playwright navigating to {SECOP_URL}")
-            try:
-                resp = page.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
-            except Exception as nav_err:
-                nav_kind = "navigation_timeout" if "Timeout" in type(nav_err).__name__ else "navigation_error"
-                print(f"DEBUG ERROR: {nav_kind}: {type(nav_err).__name__}: {nav_err}")
-                _save_debug(page)
-                return [], nav_kind
+            # Single retry (5-10s) ONLY for transient failures:
+            # navigation_timeout or HTTP 5xx. http_403, blocked_waf and
+            # blocked_captcha are hard stops - never retried.
+            resp = None
+            for nav_attempt in (1, 2):
+                try:
+                    resp = page.goto(SECOP_URL, wait_until="domcontentloaded", timeout=45000)
+                except Exception as nav_err:
+                    nav_kind = "navigation_timeout" if "Timeout" in type(nav_err).__name__ else "navigation_error"
+                    print(f"DEBUG ERROR: {nav_kind} (attempt {nav_attempt}/2): {type(nav_err).__name__}: {nav_err}")
+                    if nav_kind == "navigation_timeout" and nav_attempt == 1:
+                        retry_delay = random.uniform(5, 10)
+                        print(f"DEBUG: transient navigation_timeout - one retry in {retry_delay:.1f}s (session {session_desc})")
+                        time.sleep(retry_delay)
+                        continue
+                    _save_debug(page)
+                    print(f"DEBUG: giving up after {nav_kind} - session file was {session_desc}")
+                    return [], nav_kind
+                if resp is not None and resp.status >= 500 and nav_attempt == 1:
+                    retry_delay = random.uniform(5, 10)
+                    print(f"DEBUG: HTTP {resp.status} server error - one retry in {retry_delay:.1f}s (session {session_desc})")
+                    time.sleep(retry_delay)
+                    resp = None
+                    continue
+                break
             _human_delay()
 
             print(f"DEBUG: Post-navigation URL: {page.url}")
@@ -666,6 +686,7 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
 
             if resp and resp.status >= 400:
                 _save_debug(page)
+                print(f"DEBUG: HTTP {resp.status} access error - NO retry (session file was {session_desc})")
                 return [], f"http_{resp.status}"
             block_reason = _block_reason(page)
             print(f"DEBUG: Post-navigation block classification: {block_reason or 'none'}")
@@ -684,6 +705,8 @@ def _fetch_tenders_playwright_impl(days_offset=LOOKBACK_DAYS, exclude_ids=None, 
                     _save_debug(page)
                     # Separate statuses: captcha challenges are solvable
                     # manually; WAF/HTTP blocks are hard access errors.
+                    # No retry - session context logged for diagnosis.
+                    print(f"DEBUG: {block_reason} block - NO retry (session file was {session_desc})")
                     return [], f"blocked_{block_reason}"
 
             # --- Native filters verified against live SECOP II DOM ---

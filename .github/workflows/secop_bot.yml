@@ -39,7 +39,23 @@ jobs:
           SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
           LOOKBACK_DAYS: '14'
         run: |
-          python secop_agent.py
+          python secop_agent.py 2>&1 | tee secop_run.log
+          exit ${PIPESTATUS[0]}
+
+      - name: SECOP run status summary
+        if: always()
+        run: |
+          echo "=== SECOP II run status summary ==="
+          if [ ! -f secop_run.log ]; then
+            echo "::error::secop_run.log missing - agent may have failed before producing output"
+            exit 0
+          fi
+          grep -E "SEARCH RESULT|searches summary|portal layer failed|DRY RUN|Stage 1 collected|Stage 2 shortlist|block |http_|captcha|navigation_|zero_rows|no_medical" secop_run.log | tail -50 || true
+          if grep -qE "blocked_captcha|blocked_waf|navigation_timeout|http_403|captcha_unsolved" secop_run.log; then
+            echo "::error::SECOP II run ended with an access/block status - see log for details"
+          else
+            echo "No block/access failure statuses detected in run log."
+          fi
 
       - name: Upload failure diagnostics
         if: always()
